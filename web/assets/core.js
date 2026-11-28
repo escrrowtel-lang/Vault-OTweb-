@@ -211,14 +211,29 @@
     else if (h === "account.html" && (a.closest(".nav") || a.classList.contains("btn"))) { e.preventDefault(); authModal("login"); }
   });
   var nav = [["plans.html", "Shop"], ["how-it-works.html", "How it works"], ["faq.html", "FAQ"], ["support.html", "Support"]];
+  function profileMenu(u) {
+    var nm = (u.name || u.email || "?").trim(), ini = nm.charAt(0).toUpperCase();
+    return '<div class="pm"><a class="wchip" href="account.html#wallet" title="Wallet balance"><span>Wallet</span> <b>' + money(u.balance) + '</b></a>' +
+      '<button class="avatar" id="pmBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Profile menu">' + esc(ini) + '</button>' +
+      '<div class="pm-menu" id="pmMenu" hidden><div class="pm-head"><span class="avatar big">' + esc(ini) + '</span><div><b>' + esc(u.name || "Your account") + '</b><small>' + esc(u.email || "") + '</small></div></div>' +
+      '<div class="pm-wal"><div><small>Wallet balance</small><b>' + money(u.balance) + '</b></div><a class="btn btn-primary btn-sm" href="account.html#wallet">Add funds</a></div>' +
+      '<a href="account.html#orders">▤ My orders</a><a href="account.html#profile">☺ Profile</a><a href="account.html#referral">✦ Referral</a>' +
+      (u.is_admin ? '<a href="admin.html">⚙ Admin panel</a>' : "") + '<button type="button" id="pmOut">⎋ Sign out</button></div></div>';
+  }
   function renderHeader(user) {
     loggedIn = !!user;
     var h = '<header class="nav"><div class="wrap"><a class="logo" href="index.html"><img src="assets/logo.svg" alt="" width="34" height="34"><span id="brand-name">' + esc(S.BRAND) + "</span></a>" +
       '<button class="burger" aria-label="Menu" id="burger">☰</button><nav id="menu">' +
       nav.map(function (l) { return '<a href="' + l[0] + '"' + (path === l[0] ? ' class="on"' : "") + ">" + l[1] + "</a>"; }).join("") +
-      (user ? ((user.is_admin ? '<a href="admin.html">Admin</a>' : "") + '<a class="btn btn-primary btn-sm" href="account.html">' + money(user.balance) + " · Account</a>")
-        : '<a class="btn btn-primary btn-sm" href="account.html">Login / Sign up</a>') + '<button class="theme-toggle" id="qsBtn" type="button" aria-label="Quick search" title="Search (press /)">⌕</button><button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle dark mode" title="Light / dark">☾</button></nav></div></header>';
+      (user ? "" : '<a class="btn btn-primary btn-sm" href="account.html">Login / Sign up</a>') + '<button class="theme-toggle" id="qsBtn" type="button" aria-label="Quick search" title="Search (press /)">⌕</button><button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle dark mode" title="Light / dark">☾</button>' + (user ? profileMenu(user) : "") + '</nav></div></header>';
     var el = $("#site-header"); if (el) el.outerHTML = h;
+    var pb = $("#pmBtn"), pmenu = $("#pmMenu");
+    if (pb && pmenu) {
+      pb.onclick = function (e) { e.stopPropagation(); var open = pmenu.hidden; pmenu.hidden = !open; pb.setAttribute("aria-expanded", open ? "true" : "false"); };
+      document.addEventListener("click", function (e) { if (!pmenu.hidden && !e.target.closest(".pm")) { pmenu.hidden = true; pb.setAttribute("aria-expanded", "false"); } });
+      document.addEventListener("keydown", function (e) { if (e.key === "Escape") pmenu.hidden = true; });
+      $("#pmOut").onclick = function () { api("POST", "/api/auth/logout", {}).then(function () { location.href = "index.html"; }); };
+    }
     var qb = $("#qsBtn"); if (qb) qb.onclick = function () { if (window.Fx && Fx.openSearch) Fx.openSearch(); };
     var tt = $("#themeToggle"); if (tt) tt.onclick = function () {
       var dark = document.documentElement.getAttribute("data-theme") === "dark";
