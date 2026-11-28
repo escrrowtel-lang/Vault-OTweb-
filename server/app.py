@@ -96,6 +96,7 @@ def api_settings(r):
         "binance_id": s["binance_id"] if "binance_id" in en else "",
         "usdt_address": s["usdt_address"] if "usdt_bep20" in en else "",
         "support_text": s["support_text"], "support_url": s["support_url"],
+        "google_client_id": s.get("google_client_id", ""),
         "upi_auto": s["upi_auto"] == "1" and bool(os.environ.get("IMAP_USER")),
         "binance_auto": s["binance_auto"] == "1" and bool(os.environ.get("BINANCE_API_KEY")),
     }
@@ -113,6 +114,40 @@ def api_register(r):
     email, pw = r.need("email", "password")
     store.create_user(r.conn, email, pw, r.body.get("name", ""), r.body.get("ref", ""))
     token, u = store.login(r.conn, email, pw)
+    r.set_cookie = token
+    return {"user": _user_json(u)}
+
+
+def verify_google_token(credential, client_id):
+    """Ask Google to validate the ID token, then check it was issued for OUR client id."""
+    import urllib.request, urllib.parse, urllib.error
+    if not client_id:
+        raise ApiError(400, "Google sign-in is not set up")
+    if not credential or len(credential) > 4096 or credential.count(".") != 2:
+        raise ApiError(400, "Invalid Google token")
+    try:
+        with urllib.request.urlopen("https://oauth2.googleapis.com/tokeninfo?" + urllib.parse.urlencode({"id_token": credential}), timeout=8) as resp:
+            j = json.loads(resp.read(20000).decode())
+    except urllib.error.HTTPError:
+        raise ApiError(401, "Google rejected this sign-in. Please try again")
+    except Exception:
+        raise ApiError(502, "Could not reach Google. Please try again")
+    if j.get("aud") != client_id or j.get("iss") not in ("accounts.google.com", "https://accounts.google.com"):
+        raise ApiError(401, "This Google sign-in was not issued for this store")
+    if str(j.get("email_verified")).lower() != "true":
+        raise ApiError(401, "Your Google email address is not verified")
+    if int(j.get("exp", 0)) < time.time():
+        raise ApiError(401, "Google sign-in expired. Please try again")
+    return j
+
+
+@route("POST", "/api/auth/google", "pub")
+def api_google(r):
+    if limited(("google", r.ip), 20, 300):
+        raise ApiError(429, "Too many attempts. Please try again in 5 minutes")
+    cid = get_settings(r.conn).get("google_client_id", "").strip()
+    j = verify_google_token(str(r.body.get("credential", "")), cid)
+    token, u = store.google_login(r.conn, str(j.get("sub", ""))[:64], j.get("email", ""), j.get("name", ""), str(r.body.get("ref", ""))[:20])
     r.set_cookie = token
     return {"user": _user_json(u)}
 
@@ -692,8 +727,9 @@ def adm_upload(r):
 
 
 # ============================================================ server
-CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; "
-       "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; script-src 'self' https://accounts.google.com/gsi/client; "
+       "connect-src 'self' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; "
+       "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 
 
 class Handler(BaseHTTPRequestHandler):

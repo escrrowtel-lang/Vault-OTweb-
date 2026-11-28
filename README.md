@@ -92,3 +92,9 @@ Orders for imported products are queued in the same transaction as the payment a
 (idempotency key `vaultstore-order-<id>`). Email-activation products ask the customer for an email at checkout.
 Supplier rejects (balance/stock/key) refund the customer automatically; network or 5xx errors retry, then show
 "Needs attention" with a Retry button. Everything is visible under Admin → Supplier API and Orders.
+
+## Google sign-in
+1. Google Cloud Console → APIs & Services → Credentials → Create OAuth client ID → *Web application*.
+2. Authorized JavaScript origins: your https site URL (Google does not accept a bare IP address; you need a domain with https).
+3. Copy the Client ID into Admin → Settings → "Google sign-in: OAuth Client ID". The "Continue with Google" button appears on the login page.
+The server validates every token with Google, checks it was issued for your Client ID and that the email is verified. No secret is stored.

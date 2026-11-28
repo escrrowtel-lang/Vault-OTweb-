@@ -67,6 +67,36 @@ def login(conn, email, password):
     return token, u
 
 
+def google_login(conn, sub, email, name, ref=""):
+    """Sign in (or sign up) with a Google identity whose email Google has verified. Returns (session token, user row)."""
+    email = (email or "").strip().lower()
+    if not sub or not EMAIL_RE.match(email):
+        raise ApiError(400, "Google did not return a usable email address")
+    with tx(conn):
+        u = conn.execute("SELECT * FROM users WHERE google_sub=?", (sub,)).fetchone()
+        if not u:
+            u = conn.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+            if u:
+                conn.execute("UPDATE users SET google_sub=? WHERE id=?", (sub, u["id"]))
+            else:
+                salt = secrets.token_bytes(16)
+                referrer = None
+                if ref:
+                    r = conn.execute("SELECT id FROM users WHERE ref_code=?", (ref.strip().upper(),)).fetchone()
+                    referrer = r["id"] if r else None
+                # random password nobody knows: the account is reachable only through Google (or a password reset)
+                conn.execute("INSERT INTO users(email,name,pass_hash,pass_salt,is_admin,ref_code,referred_by,created_at,google_sub)"
+                             " VALUES(?,?,?,?,0,?,?,?,?)",
+                             (email, (name or "").strip()[:60], _hash(secrets.token_urlsafe(32), salt), salt, _ref_code(conn), referrer, now(), sub))
+                u = conn.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+        if u["blocked"]:
+            raise ApiError(403, "This account has been blocked")
+        token = secrets.token_urlsafe(32)
+        conn.execute("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)",
+                     (hashlib.sha256(token.encode()).hexdigest(), u["id"], now() + SESSION_TTL))
+    return token, u
+
+
 def user_by_token(conn, token):
     if not token:
         return None

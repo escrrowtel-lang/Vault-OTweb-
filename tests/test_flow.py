@@ -611,3 +611,30 @@ class VariantsAndCategoryImage(unittest.TestCase):
         conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock) VALUES(?,?,?,1,3,5)", (pid, "X", 100))
         cat = [c for c in store.public_catalog(conn) if c["id"] == cid]
         self.assertEqual(cat[0]["products"][0]["image"], "/uploads/c.png")
+
+
+class GoogleLogin(unittest.TestCase):
+    def test_new_and_existing_and_checks(self):
+        import app
+        t, u = store.google_login(conn, "sub-1", "G.User@Example.com", "G User")
+        self.assertEqual(u["email"], "g.user@example.com")
+        t2, u2 = store.google_login(conn, "sub-1", "other@example.com", "x")  # same Google id -> same account
+        self.assertEqual(u2["id"], u["id"])
+        # existing password account with the same verified email gets linked, not duplicated
+        pid = mk("linked@example.com")
+        t3, u3 = store.google_login(conn, "sub-2", "linked@example.com", "L")
+        self.assertEqual(u3["id"], pid)
+        with self.assertRaises(ApiError):
+            store.google_login(conn, "", "nope", "")
+        orig = app.urllib if hasattr(app, "urllib") else None
+        for bad in ({"aud": "other", "iss": "accounts.google.com", "email_verified": "true", "exp": "9999999999"},
+                    {"aud": "cid", "iss": "evil.com", "email_verified": "true", "exp": "9999999999"},
+                    {"aud": "cid", "iss": "accounts.google.com", "email_verified": "false", "exp": "9999999999"}):
+            import urllib.request, io
+            real = urllib.request.urlopen
+            urllib.request.urlopen = lambda *a, **k: io.BytesIO(json.dumps(bad).encode())
+            try:
+                with self.assertRaises(ApiError):
+                    app.verify_google_token("a.b.c", "cid")
+            finally:
+                urllib.request.urlopen = real

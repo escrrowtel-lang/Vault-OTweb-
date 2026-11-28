@@ -19,7 +19,23 @@
       '<label class="fld"><span>Password</span><input name="password" type="password" required minlength="8" autocomplete="current-password"><small class="muted" id="pwh" hidden>At least 8 characters</small></label>' +
       (ref ? '<small class="muted">Referral code applied: <b>' + esc(ref) + "</b></small>" : "") +
       '<button class="btn btn-primary" id="asub" type="submit">Login</button>' +
-      '<button class="btn btn-ghost btn-sm" id="fp" type="button">Forgot your password?</button></form></div>';
+      '<button class="btn btn-ghost btn-sm" id="fp" type="button">Forgot your password?</button></form><div id="gwrap" hidden><div class="or"><span>or</span></div><div id="gbtn"></div></div></div>';
+    C.api("GET", "/api/settings").then(function (S) {
+    if (!S.google_client_id) return;
+    {
+      var gs = document.createElement("script"); gs.src = "https://accounts.google.com/gsi/client"; gs.async = true;
+      gs.onload = function () {
+        if (!window.google || !google.accounts) return;
+        google.accounts.id.initialize({ client_id: S.google_client_id, callback: function (resp) {
+          C.api("POST", "/api/auth/google", { credential: resp.credential, ref: ref }).then(function () { location.href = nextUrl() || "account.html"; })
+            .catch(function (e) { C.toast(e.message || "Google sign-in failed", true); });
+        } });
+        $("#gwrap").hidden = false;
+        google.accounts.id.renderButton($("#gbtn"), { theme: "outline", size: "large", shape: "pill", text: "continue_with", width: 300 });
+      };
+      document.head.appendChild(gs);
+    }
+    }).catch(function () {});
     var mode = "login";
     if (location.hash === "#register") setMode("register");
     function setMode(m) {

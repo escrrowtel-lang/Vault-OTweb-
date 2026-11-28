@@ -238,6 +238,7 @@ DEFAULT_SETTINGS = {
     "support_url": "",
     "site_url": "",
     "upi_auto": "0",
+    "google_client_id": "",
     "upi_alert_senders": "",
     "upi_require_dkim": "1",
     "binance_auto": "0",
@@ -322,7 +323,8 @@ def tx(conn):
 MIGRATIONS = [("suppliers", "kind", "TEXT NOT NULL DEFAULT 'generic'"), ("suppliers", "catalog_path", "TEXT NOT NULL DEFAULT ''"),
               ("suppliers", "markup", "TEXT NOT NULL DEFAULT '20'"), ("suppliers", "cents", "INTEGER NOT NULL DEFAULT 0"),
               ("suppliers", "auto_sync", "INTEGER NOT NULL DEFAULT 0"), ("supplier_items", "needs_email", "INTEGER NOT NULL DEFAULT 0"),
-              ("categories", "image", "TEXT NOT NULL DEFAULT ''")]
+              ("categories", "image", "TEXT NOT NULL DEFAULT ''"),
+              ("users", "google_sub", "TEXT NOT NULL DEFAULT ''")]
 
 
 def _migrate(c):
