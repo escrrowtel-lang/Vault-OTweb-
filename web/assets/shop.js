@@ -129,6 +129,22 @@
       cats.innerHTML = d.length ? d.map(catCard).join("") : '<div class="empty">The catalog is being prepared. Plans will appear here soon.</div>';
       var dots = $("#dots");
       if (dots) dots.innerHTML = d.slice(0, 7).map(function (c) { return '<span class="chip">' + esc(c.name) + "</span>"; }).join("");
+      var rows = $("#pv-rows"), stats = $("#stats");
+      if (rows) {
+        var ins = [], nProd = 0, nIn = 0, low = null;
+        d.forEach(function (c) { c.products.forEach(function (p) {
+          nProd++; var s2 = state(p)[1];
+          if (s2 === "In stock") { nIn++; ins.push([p, c]); }
+          var f = fromPrice(p); if (low === null || f < low) low = f;
+        }); });
+        rows.innerHTML = ins.slice(0, 4).map(function (x) {
+          var p = x[0], tot = 0; p.variations.forEach(function (v) { tot += v.stock; });
+          return '<a class="pv-row" href="plans.html?cat=' + x[1].id + '"><span class="pv-ic">' + esc((p.name || "?").charAt(0).toUpperCase()) + "</span><span class=\"pv-t\"><b>" + esc(p.name) + "</b><small>" + esc(x[1].name) + " · " + (p.mode === "auto" ? "Instant delivery" : "Delivered by our team") + '</small></span><span class="pv-p">' + (p.variations.length > 1 ? "From " : "") + money(fromPrice(p)) + '</span><span class="stock ok"><i></i>In stock</span></a>';
+        }).join("") || '<div class="empty">Plans will appear here as soon as stock is added.</div>';
+        if (stats) stats.innerHTML = [[d.length, "Categories"], [nProd, "Products"], [nIn, "In stock now"], [low === null ? "-" : money(low), "Starting from"]].map(function (x) {
+          return '<div class="stat"><b>' + x[0] + "</b><span>" + x[1] + "</span></div>";
+        }).join("");
+      }
       var pop = $("#popular");
       if (pop) {
         var all = [];
