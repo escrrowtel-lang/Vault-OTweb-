@@ -292,6 +292,7 @@
         { k: "upi_id", label: "UPI ID (where users pay)" }, { k: "upi_name", label: "UPI account name" },
         { k: "usd_inr_rate", label: "USD → INR rate", help: "Used to calculate the INR amount for UPI deposits" },
         { k: "google_client_id", label: "Google sign-in: OAuth Client ID", help: "From Google Cloud Console → Credentials → OAuth client ID (Web). Needs an https domain. Leave empty to hide the Google button." },
+        { k: "firebase_api_key", label: "Firebase Web API key (optional)", help: "Firebase console → Project settings → General → Web API key. When set, Google users are also saved in that Firebase project (Authentication → Users), shared with any other site using it." },
         { k: "upi_auto", label: "UPI auto-verify via email", help: "1 = on, 0 = off. Requires IMAP_HOST, IMAP_USER and IMAP_PASS on the server" },
         { k: "upi_alert_senders", label: "Bank alert sender(s)", help: "Comma-separated, e.g. alerts@yourbank.com or @yourbank.com. Only emails from these senders are trusted" },
         { k: "upi_require_dkim", label: "Require sender DKIM check", help: "1 = accept only emails that pass DKIM (recommended)" },

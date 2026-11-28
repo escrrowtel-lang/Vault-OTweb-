@@ -239,6 +239,7 @@ DEFAULT_SETTINGS = {
     "site_url": "",
     "upi_auto": "0",
     "google_client_id": "",
+    "firebase_api_key": "",
     "upi_alert_senders": "",
     "upi_require_dkim": "1",
     "binance_auto": "0",

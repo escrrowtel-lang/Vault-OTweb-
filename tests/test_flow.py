@@ -638,3 +638,21 @@ class GoogleLogin(unittest.TestCase):
                     app.verify_google_token("a.b.c", "cid")
             finally:
                 urllib.request.urlopen = real
+
+
+class FirebaseRegister(unittest.TestCase):
+    def test_returns_uid_and_posts_idp(self):
+        import app, urllib.request, io
+        seen = {}
+        real = urllib.request.urlopen
+
+        def fake(req, timeout=0):
+            seen["url"], seen["body"] = req.full_url, json.loads(req.data.decode())
+            return io.BytesIO(json.dumps({"localId": "UID123"}).encode())
+        urllib.request.urlopen = fake
+        try:
+            self.assertEqual(app.firebase_register("a.b.c", "KEY"), "UID123")
+        finally:
+            urllib.request.urlopen = real
+        self.assertIn("accounts:signInWithIdp?key=KEY", seen["url"])
+        self.assertIn("providerId=google.com", seen["body"]["postBody"])

@@ -141,13 +141,43 @@ def verify_google_token(credential, client_id):
     return j
 
 
+def firebase_register(credential, api_key):
+    """Create/refresh this Google user inside the shared Firebase project (Authentication → Users) and return (uid, email)."""
+    import urllib.request, urllib.parse, urllib.error
+    body = json.dumps({"postBody": "id_token=%s&providerId=google.com" % urllib.parse.quote(credential, safe=""),
+                       "requestUri": "http://localhost", "returnIdpCredential": True, "returnSecureToken": True}).encode()
+    req = urllib.request.Request("https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?" + urllib.parse.urlencode({"key": api_key}),
+                                 data=body, headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            j = json.loads(resp.read(50000).decode())
+    except urllib.error.HTTPError as e:
+        try:
+            msg = json.loads(e.read(5000).decode()).get("error", {}).get("message", "")
+        except Exception:
+            msg = ""
+        print("firebase signInWithIdp failed: HTTP %s %s" % (e.code, msg), file=sys.stderr, flush=True)
+        raise ApiError(502, "Firebase rejected the sign-in (%s). Check the Firebase API key and that Google sign-in is enabled" % (msg[:60] or e.code))
+    except Exception:
+        raise ApiError(502, "Could not reach Firebase. Please try again")
+    if not j.get("localId"):
+        raise ApiError(502, "Firebase returned no user")
+    return str(j["localId"])
+
+
 @route("POST", "/api/auth/google", "pub")
 def api_google(r):
     if limited(("google", r.ip), 20, 300):
         raise ApiError(429, "Too many attempts. Please try again in 5 minutes")
-    cid = get_settings(r.conn).get("google_client_id", "").strip()
-    j = verify_google_token(str(r.body.get("credential", "")), cid)
-    token, u = store.google_login(r.conn, str(j.get("sub", ""))[:64], j.get("email", ""), j.get("name", ""), str(r.body.get("ref", ""))[:20])
+    st = get_settings(r.conn)
+    cid = st.get("google_client_id", "").strip()
+    cred = str(r.body.get("credential", ""))
+    j = verify_google_token(cred, cid)
+    sub = str(j.get("sub", ""))[:64]
+    fb = st.get("firebase_api_key", "").strip()
+    if fb:  # same Firebase project as other sites -> the user is saved in Firebase Authentication too
+        sub = "fb:" + firebase_register(cred, fb)[:60]
+    token, u = store.google_login(r.conn, sub, j.get("email", ""), j.get("name", ""), str(r.body.get("ref", ""))[:20])
     r.set_cookie = token
     return {"user": _user_json(u)}
 

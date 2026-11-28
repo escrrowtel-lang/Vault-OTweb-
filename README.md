@@ -98,3 +98,10 @@ Supplier rejects (balance/stock/key) refund the customer automatically; network 
 2. Authorized JavaScript origins: your https site URL (Google does not accept a bare IP address; you need a domain with https).
 3. Copy the Client ID into Admin → Settings → "Google sign-in: OAuth Client ID". The "Continue with Google" button appears on the login page.
 The server validates every token with Google, checks it was issued for your Client ID and that the email is verified. No secret is stored.
+
+### Shared Firebase project (optional)
+Put the project's **Web API key** (Firebase console → Project settings → General) in Admin → Settings → "Firebase Web API key".
+Every Google sign-in is then also registered in that Firebase project (Authentication → Users), so the same project can serve
+several sites. Enable Google as a provider under Authentication → Sign-in method, and use that project's Web OAuth Client ID
+(Google Cloud Console → Credentials → "Web client (auto created by Google Service)") as the Google Client ID above.
+Firebase also needs your https domain under Authentication → Settings → Authorized domains.
