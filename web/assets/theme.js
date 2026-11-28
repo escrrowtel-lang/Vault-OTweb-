@@ -2,6 +2,6 @@
 (function () {
   var t = null;
   try { t = localStorage.getItem("vs_theme"); } catch (e) {}
-  if (!t && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches) t = "dark";
+  if (!t) t = "dark"; // dark is the default look; the toggle in the header switches to light
   if (t === "dark") document.documentElement.setAttribute("data-theme", "dark");
 })();

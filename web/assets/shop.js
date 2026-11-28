@@ -129,6 +129,10 @@
       cats.innerHTML = d.length ? d.map(catCard).join("") : '<div class="empty">The catalog is being prepared. Plans will appear here soon.</div>';
       var dots = $("#dots");
       if (dots) dots.innerHTML = d.slice(0, 7).map(function (c) { return '<span class="chip">' + esc(c.name) + "</span>"; }).join("");
+      var tabs = $("#pv-tabs");
+      if (tabs && !tabs.dataset.on) { tabs.dataset.on = "1"; tabs.onclick = function (e) { var b = e.target.closest("[data-t]"); if (!b) return;
+        tabs.querySelectorAll("button").forEach(function (x) { x.classList.toggle("on", x === b); });
+        $("#pv-rows").hidden = b.dataset.t !== "cat"; $("#pv-ord").hidden = b.dataset.t !== "ord"; }; }
       var mq = $("#mq");
       if (mq && d.length) { var w = d.map(function (c) { return "<span>" + esc(c.name) + "</span>"; }).join("<em>✦</em>"); mq.innerHTML = '<div class="mq-in">' + w + "<em>✦</em>" + w + "<em>✦</em>" + "</div>"; }
       var rows = $("#pv-rows"), stats = $("#stats");

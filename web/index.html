@@ -20,13 +20,14 @@
   <span class="float f-c" aria-hidden="true"><i>🛡</i>VPN</span>
   <span class="float f-d" aria-hidden="true"><i>✦</i>AI Tools</span>
   <div class="wrap">
-    <span class="pill"><b></b> Live stock &amp; prices</span>
-    <h1>Digital subscriptions,<br><span class="gradtext">made simple.</span></h1>
-    <p class="lead">Choose a plan, pay from your wallet and get it delivered. No hidden charges, and every plan shows its live price and stock.</p>
+    <span class="pill"><b></b> Live stock &amp; prices · Instant wallet checkout</span>
+    <h1>Your digital subscriptions,<br><span class="gradtext ul">all in one place.</span></h1>
+    <p class="lead">Pick a plan, pay from your wallet and track every order from placed to delivered. Clear USD prices, live stock and no hidden charges.</p>
     <div class="cta">
-      <a class="btn btn-primary btn-lg" href="plans.html">Browse plans</a>
-      <a class="btn btn-ghost btn-lg" href="account.html#register">Create a free account</a>
+      <a class="btn btn-primary btn-lg" href="account.html">&#8594;&#8203; Login to your account</a>
+      <a class="btn btn-ghost btn-lg" href="how-it-works.html">Explore how it works &#8250;</a>
     </div>
+    <div class="trust"><span><i>&#10003;</i> Automatic delivery on instant plans</span><span><i>&#9678;</i> One wallet, USD prices</span><span><i>&#9636;</i> Order tracking &amp; refunds</span></div>
     <div class="dots" id="dots"></div>
   </div>
 </section>
@@ -34,8 +35,13 @@
 <section class="pv-sec">
   <div class="wrap">
     <div class="preview card">
-      <div class="pv-bar"><i></i><i></i><i></i><span>Live catalog</span><em class="pv-live"><b></b> Updates automatically</em></div>
+      <div class="pv-bar"><i></i><i></i><i></i><div class="pv-tabs" id="pv-tabs"><button class="on" data-t="cat" type="button">Live catalog</button><button data-t="ord" type="button">Order tracking</button></div><em class="pv-live"><b></b> Updates automatically</em></div>
       <div class="pv-body" id="pv-rows"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
+      <div class="pv-body" id="pv-ord" hidden>
+        <div class="ord-ex"><div class="ord-h"><b>Example order</b><span class="tagx">Illustration</span></div>
+          <div class="ord-steps"><div class="os done"><i></i><b>Order placed</b><small>Paid from your wallet</small></div><div class="os done"><i></i><b>Being prepared</b><small>Instant plans skip this step</small></div><div class="os"><i></i><b>Delivered</b><small>Details appear in your account</small></div></div>
+          <p class="muted small">This is how every order looks in your account. If an order cannot be delivered, it is refunded to your wallet.</p></div>
+      </div>
     </div>
     <div class="stats" id="stats"></div>
   </div>
