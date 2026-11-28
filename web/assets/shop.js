@@ -129,6 +129,8 @@
       cats.innerHTML = d.length ? d.map(catCard).join("") : '<div class="empty">The catalog is being prepared. Plans will appear here soon.</div>';
       var dots = $("#dots");
       if (dots) dots.innerHTML = d.slice(0, 7).map(function (c) { return '<span class="chip">' + esc(c.name) + "</span>"; }).join("");
+      var mq = $("#mq");
+      if (mq && d.length) { var w = d.map(function (c) { return "<span>" + esc(c.name) + "</span>"; }).join("<em>✦</em>"); mq.innerHTML = '<div class="mq-in">' + w + "<em>✦</em>" + w + "<em>✦</em>" + "</div>"; }
       var rows = $("#pv-rows"), stats = $("#stats");
       if (rows) {
         var ins = [], nProd = 0, nIn = 0, low = null;

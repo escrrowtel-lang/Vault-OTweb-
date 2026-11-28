@@ -14,6 +14,11 @@
 
 <main>
 <section class="hero">
+  <div class="orb o1"></div><div class="orb o2"></div>
+  <span class="float f-a" aria-hidden="true"><i>▶</i>Streaming</span>
+  <span class="float f-b" aria-hidden="true"><i>♪</i>Music</span>
+  <span class="float f-c" aria-hidden="true"><i>🛡</i>VPN</span>
+  <span class="float f-d" aria-hidden="true"><i>✦</i>AI Tools</span>
   <div class="wrap">
     <span class="pill"><b></b> Live stock &amp; prices</span>
     <h1>Digital subscriptions,<br><span class="gradtext">made simple.</span></h1>
@@ -36,9 +41,11 @@
   </div>
 </section>
 
+<div class="marquee" aria-hidden="true"><div class="mq" id="mq"></div></div>
+
 <section style="padding-top:20px">
   <div class="wrap">
-    <div class="head">
+    <div class="head rv">
       <div><div class="eyebrow">Categories</div><h2>Browse by category</h2></div>
       <p>Each category groups related products. Prices start from the amount shown.</p>
     </div>
@@ -48,7 +55,7 @@
 
 <section>
   <div class="wrap">
-    <div class="head">
+    <div class="head rv">
       <div><div class="eyebrow">Available now</div><h2>In stock today</h2></div>
       <a class="btn btn-ghost btn-sm" href="plans.html">View all plans</a>
     </div>
@@ -58,34 +65,34 @@
 
 <section>
   <div class="wrap">
-    <div class="head">
+    <div class="head rv">
       <div><div class="eyebrow">Why Vault Store</div><h2>Built to be simple and reliable</h2></div>
     </div>
     <div class="grid g-3">
-      <div class="card feat f1"><span class="fn">01</span><div class="ico">⚡</div><h3>Instant delivery</h3><p>Automatic plans are delivered the moment your order is placed. Manual plans are delivered by our team.</p></div>
-      <div class="card feat f2"><span class="fn">02</span><div class="ico">◎</div><h3>One wallet, clear prices</h3><p>Top up once and pay from your balance. Every price is shown in USD, with no hidden charges.</p></div>
-      <div class="card feat f3"><span class="fn">03</span><div class="ico">▤</div><h3>Track every order</h3><p>Follow each order from placed to delivered in your account, and refunds go straight back to your wallet.</p></div>
+      <div class="card feat f1 rv"><span class="fn">01</span><div class="ico">⚡</div><h3>Instant delivery</h3><p>Automatic plans are delivered the moment your order is placed. Manual plans are delivered by our team.</p></div>
+      <div class="card feat f2 rv d1"><span class="fn">02</span><div class="ico">◎</div><h3>One wallet, clear prices</h3><p>Top up once and pay from your balance. Every price is shown in USD, with no hidden charges.</p></div>
+      <div class="card feat f3 rv d2"><span class="fn">03</span><div class="ico">▤</div><h3>Track every order</h3><p>Follow each order from placed to delivered in your account, and refunds go straight back to your wallet.</p></div>
     </div>
   </div>
 </section>
 
 <section>
   <div class="wrap">
-    <div class="head">
+    <div class="head rv">
       <div><div class="eyebrow">Process</div><h2>How it works</h2></div>
     </div>
     <div class="grid g-3">
-      <div class="card step"><div class="n">1</div><h3>Choose a plan</h3><p>Open a category and review each plan's price and stock.</p></div>
-      <div class="card step"><div class="n">2</div><h3>Top up your wallet</h3><p>Add funds with UPI, Binance ID or USDT (BEP20). Purchases are paid from your wallet balance.</p></div>
-      <div class="card step"><div class="n">3</div><h3>Place your order</h3><p>Select a quantity, apply a coupon if you have one, and confirm.</p></div>
-      <div class="card step"><div class="n">4</div><h3>Receive delivery</h3><p>Automatic plans are delivered instantly; manual plans are delivered by our team.</p></div>
+      <div class="card step rv"><div class="n">1</div><h3>Choose a plan</h3><p>Open a category and review each plan's price and stock.</p></div>
+      <div class="card step rv"><div class="n">2</div><h3>Top up your wallet</h3><p>Add funds with UPI, Binance ID or USDT (BEP20). Purchases are paid from your wallet balance.</p></div>
+      <div class="card step rv"><div class="n">3</div><h3>Place your order</h3><p>Select a quantity, apply a coupon if you have one, and confirm.</p></div>
+      <div class="card step rv"><div class="n">4</div><h3>Receive delivery</h3><p>Automatic plans are delivered instantly; manual plans are delivered by our team.</p></div>
     </div>
   </div>
 </section>
 
 <section>
   <div class="wrap">
-    <div class="head">
+    <div class="head rv">
       <div><div class="eyebrow">Payments</div><h2>Ways to add funds</h2></div>
       <p>Minimum deposit is $1. All prices are in USD.</p>
     </div>
@@ -97,7 +104,8 @@
 
 <section>
   <div class="wrap">
-    <div class="band">
+    <div class="band bandfx rv">
+      <span class="b-orb b1"></span><span class="b-orb b2"></span>
       <h2>Ready to get started?</h2>
       <p>Create an account, add funds and pick your plan. Our support team is here if you need help.</p>
       <div class="cta" style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
@@ -112,6 +120,7 @@
 <div id="site-footer"></div>
 <script src="assets/config.js"></script>
 <script src="assets/core.js"></script>
+<script src="assets/fx.js"></script>
 <script src="assets/shop.js"></script>
 </body>
 </html>
