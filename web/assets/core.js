@@ -153,8 +153,66 @@
 
   /* ---------- header / footer ---------- */
   var path = location.pathname.split("/").pop() || "index.html";
+
+  /* ---------- sign-in / sign-up popup (same API as the account page) ---------- */
+  var loggedIn = false;
+  function authModal(mode) {
+    mode = mode === "register" ? "register" : "login";
+    var ref = ""; try { ref = localStorage.getItem("ref") || ""; } catch (e) {}
+    var m = modal('<div class="authm"><div class="am-ico"><img src="assets/logo.svg" alt="" width="44" height="44"></div><h3 id="am-t"></h3><p class="muted" id="am-s"></p>' +
+      '<div id="am-g" hidden><div id="am-gb"></div><div class="or"><span>or continue with email</span></div></div>' +
+      '<form class="form" id="am-f"><label class="fld" id="am-nm" hidden><span>Name (optional)</span><input name="name" autocomplete="name"></label>' +
+      '<label class="fld"><span>Email address</span><input name="email" type="email" required autocomplete="email" placeholder="name@gmail.com"></label>' +
+      '<label class="fld"><span>Password</span><input name="password" type="password" required minlength="8" autocomplete="current-password" placeholder="At least 8 characters"></label>' +
+      '<button class="btn btn-primary btn-lg" id="am-b" type="submit"></button></form>' +
+      '<p class="am-sw" id="am-sw"></p><a class="am-fp" href="account.html" id="am-fp">Forgot your password?</a></div>');
+    var el = m.el, f = $("#am-f", el);
+    function paint() {
+      var reg = mode === "register";
+      $("#am-t", el).textContent = reg ? "Get started with " + S.BRAND : "Welcome back";
+      $("#am-s", el).textContent = reg ? "Create your account in a few seconds." : "Sign in to see your orders and wallet.";
+      $("#am-b", el).textContent = reg ? "Create account →" : "Sign in →";
+      $("#am-nm", el).hidden = !reg; $("#am-fp", el).hidden = reg;
+      f.elements.password.autocomplete = reg ? "new-password" : "current-password";
+      $("#am-sw", el).innerHTML = reg ? 'Already registered? <a href="#" data-sw="login">Sign in here</a>' : 'New here? <a href="#" data-sw="register">Create an account</a>';
+    }
+    paint();
+    el.addEventListener("click", function (e) { var a = e.target.closest("[data-sw]"); if (a) { e.preventDefault(); mode = a.dataset.sw; paint(); } });
+    f.onsubmit = function (e) {
+      e.preventDefault();
+      var b = $("#am-b", el);
+      busy(b, function () {
+        var body = { email: f.elements.email.value, password: f.elements.password.value };
+        if (mode === "register") { body.name = f.elements.name.value; body.ref = ref; }
+        return api("POST", "/api/auth/" + mode, body).then(function () { location.href = "account.html"; });
+      });
+    };
+    api("GET", "/api/settings").then(function (st) {
+      if (!st.google_client_id) return;
+      var gs = document.createElement("script"); gs.src = "https://accounts.google.com/gsi/client"; gs.async = true;
+      gs.onload = function () {
+        if (!window.google || !google.accounts) return;
+        google.accounts.id.initialize({ client_id: st.google_client_id, callback: function (resp) {
+          api("POST", "/api/auth/google", { credential: resp.credential, ref: ref }).then(function () { location.href = "account.html"; }).catch(function (x) { toast(x.message, true); });
+        } });
+        $("#am-g", el).hidden = false;
+        google.accounts.id.renderButton($("#am-gb", el), { theme: "outline", size: "large", shape: "pill", text: "continue_with", width: 300 });
+      };
+      document.head.appendChild(gs);
+    }).catch(function () {});
+    setTimeout(function () { f.elements.email.focus(); }, 50);
+  }
+  document.addEventListener("click", function (e) {
+    if (loggedIn || e.defaultPrevented || e.metaKey || e.ctrlKey) return;
+    var a = e.target.closest && e.target.closest("a[href]");
+    if (!a || document.querySelector(".overlay")) return;
+    var h = a.getAttribute("href");
+    if (h === "account.html#register") { e.preventDefault(); authModal("register"); }
+    else if (h === "account.html" && (a.closest(".nav") || a.classList.contains("btn"))) { e.preventDefault(); authModal("login"); }
+  });
   var nav = [["plans.html", "Shop"], ["how-it-works.html", "How it works"], ["faq.html", "FAQ"], ["support.html", "Support"]];
   function renderHeader(user) {
+    loggedIn = !!user;
     var h = '<header class="nav"><div class="wrap"><a class="logo" href="index.html"><img src="assets/logo.svg" alt="" width="34" height="34"><span id="brand-name">' + esc(S.BRAND) + "</span></a>" +
       '<button class="burger" aria-label="Menu" id="burger">☰</button><nav id="menu">' +
       nav.map(function (l) { return '<a href="' + l[0] + '"' + (path === l[0] ? ' class="on"' : "") + ">" + l[1] + "</a>"; }).join("") +
@@ -182,5 +240,5 @@
     if (s.store_name) { S.BRAND = s.store_name; document.querySelectorAll(".logo").forEach(function (l) { var n = l.querySelector("#brand-name"); if (n) n.textContent = s.store_name; }); }
   }).catch(function () {});
 
-  window.Core = { $: $, esc: esc, money: money, api: api, me: me, icon: icon, glyphs: Object.keys(G).concat(["mono"]), toast: toast, modal: modal, copy: copy, busy: busy, formModal: formModal, ready: ready };
+  window.Core = { $: $, esc: esc, money: money, api: api, me: me, icon: icon, glyphs: Object.keys(G).concat(["mono"]), toast: toast, modal: modal, authModal: authModal, copy: copy, busy: busy, formModal: formModal, ready: ready };
 })();

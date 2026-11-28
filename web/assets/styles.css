@@ -462,3 +462,15 @@ footer .logo{color:#fff}
 [data-theme="dark"] .head h2{background:linear-gradient(135deg,#fff,#8ec5ff);-webkit-background-clip:text;background-clip:text}
 [data-theme="dark"] .marquee,[data-theme="dark"] .totop{background:var(--surface-solid)}
 [data-theme="dark"] .bandfx{background:radial-gradient(ellipse at 85% 0%,rgba(56,189,248,.25),transparent 45%),radial-gradient(ellipse at 10% 100%,rgba(29,111,232,.3),transparent 50%),#0b1d3a}
+
+/* auth popup + dark-mode account fixes */
+.authm{text-align:center;padding:6px 6px 2px}
+.authm .form{text-align:left;margin-top:10px}.am-ico{width:64px;height:64px;margin:0 auto 12px;border-radius:20px;display:grid;place-items:center;background:var(--sky-soft);box-shadow:0 10px 26px -8px rgba(29,111,232,.4)}
+.authm h3{font-size:26px;letter-spacing:-.02em}.authm .btn-lg{width:100%;justify-content:center;margin-top:4px}
+.am-sw{margin-top:14px;color:var(--ink-2);font-size:14px}.am-sw a,.am-fp{color:var(--blue);font-weight:700}.am-fp{display:inline-block;margin-top:8px;font-size:13px}
+#am-gb{display:flex;justify-content:center;min-height:44px;margin-top:12px}
+.profile .balbox{background:var(--surface-solid);color:var(--ink)}
+.profile .balbox small{color:var(--ink-3)}.profile .balbox b{color:var(--ink)}
+[data-theme="dark"] .profile .balbox{border-color:#29496e}
+[data-theme="dark"] .profile,[data-theme="dark"] .track,[data-theme="dark"] .order{color:var(--ink)}
+[hidden]{display:none!important}
