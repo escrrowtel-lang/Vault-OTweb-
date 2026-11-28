@@ -20,10 +20,22 @@
     if (p.variations.length > 1) t.push('<span class="tag">' + p.variations.length + " plans</span>");
     return t.join("");
   }
+  var favs = []; try { favs = JSON.parse(localStorage.getItem("vs_fav") || "[]"); } catch (e) {}
+  function saveFavs() { try { localStorage.setItem("vs_fav", JSON.stringify(favs.slice(-200))); } catch (e) {} }
+  function isFav(id) { return favs.indexOf(id) > -1; }
+  document.addEventListener("click", function (e) {
+    var h = e.target.closest && e.target.closest(".heart");
+    if (!h) return;
+    e.stopPropagation(); e.preventDefault();
+    var id = parseInt(h.dataset.fav, 10), i = favs.indexOf(id);
+    if (i > -1) favs.splice(i, 1); else favs.push(id);
+    saveFavs(); h.classList.toggle("on", i < 0); h.setAttribute("aria-pressed", i < 0 ? "true" : "false");
+    window.dispatchEvent(new Event("vs-fav"));
+  }, true);
   function prodCard(p, cat) {
     var st = state(p), dead = st[1] === "Sold out";
     var media = p.image ? '<img src="' + esc(p.image) + '" alt="" loading="lazy">' : C.icon(p, 84);
-    return '<button class="card pcard" data-p="' + p.id + '"><div class="pmedia' + (p.image ? " has-img" : "") + '">' + media + "</div>" +
+    return '<button class="card pcard" data-p="' + p.id + '"><div class="pmedia' + (p.image ? " has-img" : "") + '"><span class="heart' + (isFav(p.id) ? " on" : "") + '" data-fav="' + p.id + '" role="button" tabindex="0" aria-label="Save to favourites" aria-pressed="' + isFav(p.id) + '">♥</span>' + media + "</div>" +
       '<div class="tags">' + tags(p) + "</div>" +
       '<div class="pmeta"><span class="stock ' + st[0] + '"><i></i>' + st[1] + "</span><span>" + esc(cat.name) + "</span></div>" +
       '<div class="pname">' + esc(p.name) + "</div>" +
@@ -104,6 +116,7 @@
   }
   function done(m, o) {
     var body;
+    if (window.Fx) window.Fx.confetti();
     if (o.status === "completed") body = "<p>Your order has been delivered. The details are below and also saved under Account → Orders:</p><pre class=\"deliv\">" + esc(o.delivery_text) + '</pre><button class="btn btn-ghost btn-sm" id="cp">Copy</button>';
     else if (o.preorder) body = "<p>Your pre-order is placed. It will be delivered automatically when stock arrives. You can track it under Account → Orders.</p>";
     else body = "<p>Your order has been received. Our team will deliver it shortly, and the details will appear under Account → Orders.</p>";
@@ -163,18 +176,19 @@
   var list = $("#plans");
   if (list) {
     var ls = function (k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; };
-    var base = { cat: new URLSearchParams(location.search).get("cat") || "all", q: "", sort: ls("vs_sort") || "featured", stock: false, instant: false, pre: false, min: "", max: "", view: ls("vs_view") || "grid" };
+    var base = { cat: new URLSearchParams(location.search).get("cat") || "all", q: (new URLSearchParams(location.search).get("q") || "").toLowerCase(), sort: ls("vs_sort") || "featured", stock: false, instant: false, pre: false, fav: false, min: "", max: "", view: ls("vs_view") || "grid" };
     var st = Object.assign({}, base);
     var qs = function (id) { return document.getElementById(id); };
     var sync = function () {
       qs("sort").value = st.sort; qs("pmin").value = st.min; qs("pmax").value = st.max; qs("q").value = st.q;
-      qs("f-stock").checked = st.stock; qs("f-instant").checked = st.instant; qs("f-pre").checked = st.pre;
+      qs("f-stock").checked = st.stock; qs("f-instant").checked = st.instant; qs("f-pre").checked = st.pre; qs("f-fav").checked = st.fav;
       document.querySelectorAll(".vtoggle button").forEach(function (b) { b.classList.toggle("on", b.dataset.v === st.view); });
       list.classList.toggle("as-list", st.view === "list");
     };
     var pass = function (p, c, skipCat) {
       if (!skipCat && st.cat !== "all" && String(c.id) !== st.cat) return false;
       var s = state(p)[1], lo = fromPrice(p);
+      if (st.fav && !isFav(p.id)) return false;
       if (st.stock && s !== "In stock") return false;
       if (st.instant && !(p.mode === "auto" && s === "In stock")) return false;
       if (st.pre && s !== "Pre-order") return false;
@@ -198,7 +212,7 @@
       qs("count").textContent = out.length + (out.length === 1 ? " product" : " products");
       var ch = [];
       if (st.q) ch.push(["q", "“" + st.q + "”"]); if (st.stock) ch.push(["stock", "In stock"]); if (st.instant) ch.push(["instant", "Instant"]);
-      if (st.pre) ch.push(["pre", "Pre-order"]); if (st.min !== "") ch.push(["min", "≥ $" + st.min]); if (st.max !== "") ch.push(["max", "≤ $" + st.max]);
+      if (st.pre) ch.push(["pre", "Pre-order"]); if (st.fav) ch.push(["fav", "Saved"]); if (st.min !== "") ch.push(["min", "≥ $" + st.min]); if (st.max !== "") ch.push(["max", "≤ $" + st.max]);
       qs("achips").innerHTML = ch.map(function (x) { return '<button class="achip" data-x="' + x[0] + '">' + esc(x[1]) + " ×</button>"; }).join("");
       list.innerHTML = out.map(function (x) { return prodCard(x[0], x[1]); }).join("") ||
         '<div class="empty">No products match these filters.<br><button class="btn btn-ghost btn-sm" data-reset="1" style="margin-top:12px">Reset filters</button></div>';
@@ -213,14 +227,15 @@
     qs("sort").addEventListener("change", function (e) { st.sort = e.target.value; ls("vs_sort", st.sort); render(); });
     qs("q").addEventListener("input", function (e) { st.q = e.target.value.trim().toLowerCase(); render(); });
     [["pmin", "min"], ["pmax", "max"]].forEach(function (x) { qs(x[0]).addEventListener("input", function (e) { st[x[1]] = e.target.value; render(); }); });
-    [["f-stock", "stock"], ["f-instant", "instant"], ["f-pre", "pre"]].forEach(function (x) { qs(x[0]).addEventListener("change", function (e) { st[x[1]] = e.target.checked; render(); }); });
+    [["f-stock", "stock"], ["f-instant", "instant"], ["f-pre", "pre"], ["f-fav", "fav"]].forEach(function (x) { qs(x[0]).addEventListener("change", function (e) { st[x[1]] = e.target.checked; render(); }); });
     document.querySelector(".vtoggle").addEventListener("click", function (e) { var b = e.target.closest("[data-v]"); if (b) { st.view = b.dataset.v; ls("vs_view", st.view); sync(); } });
     qs("ftoggle").addEventListener("click", function () { qs("filters").classList.toggle("open"); });
     var reset = function () { var keep = { sort: st.sort, view: st.view }; st = Object.assign({}, base, keep, { cat: "all" }); render(); };
     qs("reset").addEventListener("click", reset);
+    window.addEventListener("vs-fav", function () { if (st.fav) render(); });
     document.addEventListener("click", function (e) {
       if (e.target.closest("[data-reset]")) reset();
-      var a = e.target.closest("[data-x]"); if (a) { var k = a.dataset.x; st[k] = (k === "stock" || k === "instant" || k === "pre") ? false : ""; render(); }
+      var a = e.target.closest("[data-x]"); if (a) { var k = a.dataset.x; st[k] = (k === "stock" || k === "instant" || k === "pre" || k === "fav") ? false : ""; render(); }
     });
   }
 })();

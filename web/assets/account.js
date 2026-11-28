@@ -116,9 +116,14 @@
     }).join("") + "</ol>";
   }
 
-  function orders() {
-    var pane = $("#pane"); pane.innerHTML = '<div class="skeleton"></div>';
+  var ordersTimer = null;
+  function orders(quiet) {
+    var pane = $("#pane"); if (!quiet) pane.innerHTML = '<div class="skeleton"></div>';
+    clearTimeout(ordersTimer);
     C.api("GET", "/api/orders").then(function (d) {
+      if (d.orders.some(function (o) { return o.status === "pending" || o.status === "processing"; })) {
+        ordersTimer = setTimeout(function () { if ((location.hash || "#orders") === "#orders" && document.visibilityState === "visible" && !document.querySelector(".overlay")) orders(true); }, 15000);
+      }
       if (!d.orders.length) { pane.innerHTML = '<div class="empty">You have no orders yet. <a href="plans.html"><u>Browse plans</u></a></div>'; return; }
       var f = "all";
       var draw = function () {

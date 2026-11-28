@@ -48,4 +48,62 @@
   }, { passive: true });
   reveal(); setTimeout(reveal, 600); setTimeout(function () { reveal(); counters(); }, 1200);
   new MutationObserver(function () { reveal(); counters(); }).observe(document.body, { childList: true, subtree: true });
+
+  /* ---- confetti (after a successful order) ---- */
+  window.Fx = window.Fx || {};
+  window.Fx.confetti = function () {
+    if (reduce) return;
+    var c = document.createElement("canvas"); c.className = "confetti";
+    c.width = innerWidth; c.height = innerHeight; document.body.appendChild(c);
+    var x = c.getContext("2d"), cols = ["#1d6fe8", "#38bdf8", "#22c55e", "#fbbf24", "#a78bfa", "#fb7185"], P = [];
+    for (var i = 0; i < 120; i++) P.push({ x: innerWidth / 2, y: innerHeight * 0.35, vx: (Math.random() - 0.5) * 14, vy: Math.random() * -13 - 3, s: 5 + Math.random() * 6, r: Math.random() * 6, vr: (Math.random() - 0.5) * 0.4, c: cols[i % cols.length] });
+    var t0 = null;
+    (function f(t) {
+      if (t0 === null) t0 = t;
+      x.clearRect(0, 0, c.width, c.height);
+      P.forEach(function (p) { p.vy += 0.35; p.x += p.vx; p.y += p.vy; p.r += p.vr; x.save(); x.translate(p.x, p.y); x.rotate(p.r); x.fillStyle = p.c; x.fillRect(-p.s / 2, -p.s / 3, p.s, p.s * 0.6); x.restore(); });
+      if (t - t0 < 2600) requestAnimationFrame(f); else c.remove();
+    })(performance.now());
+  };
+
+  /* ---- quick search: press / or Ctrl+K anywhere ---- */
+  var cache = null;
+  function esc(v) { return String(v).replace(/[&<>"']/g, function (m) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]; }); }
+  function openSearch() {
+    if (document.querySelector(".qs") || !window.Core) return;
+    var o = document.createElement("div"); o.className = "qs";
+    o.innerHTML = '<div class="qs-box" role="dialog" aria-label="Quick search"><input id="qs-i" type="search" placeholder="Search products and categories…  (Esc to close)" autocomplete="off"><div id="qs-r" class="qs-r"></div><div class="qs-f"><span>↑↓ to move</span><span>Enter to open</span><span>Esc to close</span></div></div>';
+    document.body.appendChild(o);
+    var inp = o.querySelector("#qs-i"), res = o.querySelector("#qs-r"), items = [], sel = 0;
+    var close = function () { o.remove(); document.removeEventListener("keydown", key, true); };
+    function paint() {
+      res.innerHTML = items.length ? items.map(function (x, i) { return '<a class="qs-it' + (i === sel ? " on" : "") + '" href="' + x.href + '"><b>' + esc(x.name) + "</b><small>" + esc(x.cat) + "</small><em>" + x.price + "</em></a>"; }).join("") : '<div class="qs-e">No matches</div>';
+    }
+    function find(q) {
+      q = q.trim().toLowerCase(); var out = [];
+      (cache || []).forEach(function (c) { c.products.forEach(function (p) {
+        if (!q || (p.name + " " + c.name).toLowerCase().indexOf(q) > -1) {
+          var lo = Math.min.apply(null, p.variations.map(function (v) { return v.price; }));
+          out.push({ name: p.name, cat: c.name, price: Core.money(lo), href: "plans.html?q=" + encodeURIComponent(p.name) });
+        }
+      }); });
+      items = out.slice(0, 8); sel = 0; paint();
+    }
+    function key(e) {
+      if (e.key === "Escape") { e.preventDefault(); close(); }
+      else if (e.key === "ArrowDown") { e.preventDefault(); sel = Math.min(items.length - 1, sel + 1); paint(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); sel = Math.max(0, sel - 1); paint(); }
+      else if (e.key === "Enter" && items[sel]) { location.href = items[sel].href; }
+    }
+    document.addEventListener("keydown", key, true);
+    o.addEventListener("mousedown", function (e) { if (e.target === o) close(); });
+    inp.addEventListener("input", function () { find(inp.value); });
+    inp.focus();
+    (cache ? Promise.resolve(cache) : Core.api("GET", "/api/catalog").then(function (d) { cache = d.categories || d; return cache; })).then(function () { find(inp.value); }).catch(function () { res.innerHTML = '<div class="qs-e">Could not load the catalog</div>'; });
+  }
+  document.addEventListener("keydown", function (e) {
+    var t = e.target, typing = t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
+    if ((e.key === "k" && (e.ctrlKey || e.metaKey)) || (e.key === "/" && !typing)) { e.preventDefault(); openSearch(); }
+  });
+  window.Fx.openSearch = openSearch;
 })();
