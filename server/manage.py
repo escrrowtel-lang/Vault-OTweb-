@@ -2,6 +2,7 @@
 
   python3 server/manage.py create-admin you@example.com      (prompts for the password; it is not shown on screen)
   python3 server/manage.py set-password you@example.com
+  python3 server/manage.py delete-user you@example.com       (account + uski orders/wallet/sessions hata deta hai)
   python3 server/manage.py seed-demo                         (sirf layout dekhne ke liye DEMO products)
   python3 server/manage.py migrate-sqlite /path/store.db     (purana SQLite data -> Postgres/Supabase; DATABASE_URL set ho)
   python3 server/manage.py backup-json /path/backup.json     (poora backup, SQLite ya Postgres dono se)
@@ -128,6 +129,18 @@ def main():
             conn.execute("UPDATE users SET pass_hash=?, pass_salt=?, is_admin=is_admin WHERE id=?", (store._hash(pw, salt), salt, u["id"]))
             conn.execute("DELETE FROM sessions WHERE user_id=?", (u["id"],))
             print("Password updated")
+        elif cmd == "delete-user" and len(sys.argv) == 3:
+            u = conn.execute("SELECT id FROM users WHERE email=?", (sys.argv[2].lower(),)).fetchone()
+            if not u:
+                sys.exit("User not found")
+            uid = u["id"]
+            conn.execute("DELETE FROM supplier_orders WHERE order_id IN (SELECT id FROM orders WHERE user_id=?)", (uid,))
+            conn.execute("UPDATE inventory SET order_id=NULL WHERE order_id IN (SELECT id FROM orders WHERE user_id=?)", (uid,))
+            for t in ("coupon_uses", "ledger", "crypto_intents", "deposits", "orders", "sessions", "password_resets"):
+                conn.execute("DELETE FROM %s WHERE user_id=?" % t, (uid,))
+            conn.execute("UPDATE users SET referred_by=NULL WHERE referred_by=?", (uid,))
+            conn.execute("DELETE FROM users WHERE id=?", (uid,))
+            print("User deleted:", sys.argv[2])
         elif cmd == "seed-demo":
             seed_demo(conn)
             print("Demo data added. Hide or remove it in the admin panel before launch.")

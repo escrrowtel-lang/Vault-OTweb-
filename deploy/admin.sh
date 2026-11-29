@@ -2,6 +2,7 @@
 # Admin banao ya password badlo.
 #   sudo bash deploy/admin.sh create-admin you@example.com
 #   sudo bash deploy/admin.sh set-password you@example.com
+#   sudo bash deploy/admin.sh delete-user you@example.com
 set -euo pipefail
 CMD="${1:-}"; EMAIL="${2:-}"
 if [ -z "$EMAIL" ] && [ -n "$CMD" ]; then EMAIL="$CMD"; CMD=create-admin; fi
