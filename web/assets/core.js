@@ -220,6 +220,14 @@
       '<a href="account.html#orders">▤ My orders</a><a href="account.html#profile">☺ Profile</a><a href="account.html#referral">✦ Referral</a>' +
       (u.is_admin ? '<a href="admin.html">⚙ Admin panel</a>' : "") + '<button type="button" id="pmOut">⎋ Sign out</button></div></div>';
   }
+  function tabBar(user) {
+    var here = location.pathname.split("/").pop() || "index.html";
+    var items = [["index.html", "⌂", "Home"], ["plans.html", "▦", "Shop"], ["#search", "⌕", "Search"], [user ? "account.html#wallet" : "account.html", "◎", user ? money(user.balance) : "Wallet"], ["account.html", user ? "☺" : "→", user ? "Account" : "Login"]];
+    return '<nav class="tabbar" aria-label="Quick navigation">' + items.map(function (x) {
+      var on = x[0].split("#")[0] === here && x[0] !== "#search" && !(x[2] === "Wallet" || /^\$/.test(x[2]));
+      return '<a href="' + x[0] + '"' + (x[0] === "#search" ? ' data-qs="1"' : "") + (on ? ' class="on"' : "") + "><i>" + x[1] + "</i><span>" + esc(x[2]) + "</span></a>";
+    }).join("") + "</nav>";
+  }
   function renderHeader(user) {
     loggedIn = !!user;
     var h = '<header class="nav"><div class="wrap"><a class="logo" href="index.html"><img src="assets/logo.svg" alt="" width="34" height="34"><span id="brand-name">' + esc(S.BRAND) + "</span></a>" +
@@ -234,6 +242,9 @@
       document.addEventListener("keydown", function (e) { if (e.key === "Escape") pmenu.hidden = true; });
       $("#pmOut").onclick = function () { api("POST", "/api/auth/logout", {}).then(function () { location.href = "index.html"; }); };
     }
+    var old = document.querySelector(".tabbar"); if (old) old.remove();
+    document.body.insertAdjacentHTML("beforeend", tabBar(user));
+    document.querySelector(".tabbar [data-qs]").addEventListener("click", function (e) { e.preventDefault(); if (window.Fx && Fx.openSearch) Fx.openSearch(); });
     var qb = $("#qsBtn"); if (qb) qb.onclick = function () { if (window.Fx && Fx.openSearch) Fx.openSearch(); };
     var tt = $("#themeToggle"); if (tt) tt.onclick = function () {
       var dark = document.documentElement.getAttribute("data-theme") === "dark";

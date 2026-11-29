@@ -538,3 +538,58 @@ footer .logo{color:#fff}
 .avatar.big{color:#fff!important}
 .nav nav .pm-menu .pm-wal a.btn{background:linear-gradient(135deg,var(--blue),var(--blue-2));color:#fff;text-align:center}
 .nav nav .pm-menu .pm-wal a.btn:hover{background:linear-gradient(135deg,var(--blue),var(--blue-2));color:#fff}
+
+/* ================= Mobile polish ================= */
+.tabbar{display:none}
+[data-theme="dark"] input:not([type=checkbox]):not([type=radio]),[data-theme="dark"] select,[data-theme="dark"] textarea{background:#0b1830;color:var(--ink);border-color:var(--line)}
+[data-theme="dark"] input::placeholder{color:#6f84a3}
+@media (max-width:640px){
+  body{padding-bottom:78px;font-size:15px}
+  .wrap{padding-left:16px;padding-right:16px}
+  .tabbar{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:10px;right:10px;bottom:10px;z-index:90;padding:6px;border-radius:22px;background:var(--surface);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid var(--line);box-shadow:0 18px 40px -12px rgba(0,0,0,.45)}
+  .tabbar a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 2px;border-radius:16px;color:var(--ink-3);font-size:11px;font-weight:700;min-width:0}
+  .tabbar a i{font-style:normal;font-size:19px;line-height:1.1}
+  .tabbar a span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tabbar a.on{color:#fff;background:linear-gradient(135deg,var(--blue),var(--blue-2));box-shadow:0 8px 18px -6px rgba(29,111,232,.7)}
+  .totop{bottom:96px;right:14px}
+  .nav .wchip,.nav .pm>.avatar{display:none}
+  #qsBtn{display:none}
+  /* hero */
+  .hero{padding:44px 0 46px}
+  .hero h1{font-size:clamp(34px,10.5vw,46px);margin-bottom:14px}
+  .hero .lead{font-size:15px;line-height:1.55;padding:0 4px}
+  .hero .cta .btn{width:100%;justify-content:center}
+  .trust{flex-direction:column;align-items:flex-start;width:max-content;max-width:100%;margin:6px auto 0;gap:8px;font-size:13.5px}
+  .pv-sec{margin-top:-10px;padding-bottom:30px}
+  .preview{border-radius:20px}
+  .stats{gap:10px}.stat{padding:14px 8px}.stat b{font-size:22px}
+  .mq-in{font-size:17px;gap:18px}
+  .head{margin-bottom:16px}.head h2{font-size:26px}
+  /* categories: 2 columns, compact */
+  .g-cats{grid-template-columns:repeat(2,1fr);gap:12px}
+  .cat{padding:16px 14px}.cat .ico{width:40px;height:40px;font-size:17px;margin-bottom:10px}
+  .cat h3{font-size:16px}.cat small{font-size:12px}.cat .from{margin-top:8px;font-size:13px}
+  /* shop: toolbar + 2-column product cards */
+  .toolbar{position:sticky;top:58px;z-index:20;margin:0 -16px 12px;padding:10px 16px;background:var(--surface);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+  .toolbar .search{flex:1 1 100%}.toolbar select.search{flex:1 1 0;max-width:none}
+  .g-plans:not(.as-list){grid-template-columns:repeat(2,1fr);gap:10px}
+  .g-plans:not(.as-list) .pcard{padding:10px;border-radius:18px}
+  .g-plans:not(.as-list) .pmedia{aspect-ratio:1/1;border-radius:14px}
+  .g-plans:not(.as-list) .pmedia .ico,.g-plans:not(.as-list) .pmedia img{transform:scale(.8)}
+  .g-plans:not(.as-list) .pdesc{display:none}
+  .g-plans:not(.as-list) .tags{margin:8px 0 0}.g-plans:not(.as-list) .tag{font-size:10px;padding:2px 7px}
+  .g-plans:not(.as-list) .pmeta{font-size:11px;flex-wrap:wrap;gap:2px 8px;margin-top:8px}
+  .g-plans:not(.as-list) .pname{font-size:14.5px;margin:4px 0 8px;white-space:normal;line-height:1.25}
+  .g-plans:not(.as-list) .pfoot{flex-direction:column;align-items:stretch;gap:8px;padding-top:8px}
+  .g-plans:not(.as-list) .pfoot b{font-size:18px}.g-plans:not(.as-list) .pfoot .btn{width:100%;justify-content:center;padding:9px 0}
+  .heart{width:30px;height:30px;right:7px;top:7px;font-size:15px}
+  .filters.open{position:fixed;inset:auto 0 0 0;z-index:120;max-height:78vh;overflow:auto;border-radius:24px 24px 0 0;box-shadow:0 -20px 60px rgba(0,0,0,.5);animation:pmin .25s ease-out}
+  /* modals as bottom sheets */
+  .overlay{align-items:flex-end;padding:0}
+  .overlay .modal{width:100%;max-width:none;border-radius:24px 24px 0 0;max-height:92vh;overflow:auto;padding-bottom:28px;animation:sheet .28s cubic-bezier(.2,.8,.2,1)}
+  @keyframes sheet{from{transform:translateY(40px);opacity:0}}
+  /* account */
+  .tbl{overflow-x:auto}
+  .profile{padding:18px}
+  footer{padding-bottom:20px}
+}
