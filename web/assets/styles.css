@@ -606,3 +606,19 @@ html,body,button,input,select,textarea{font-family:Roboto,"Helvetica Neue",Arial
 /* inputs: never hard white (white text on white was invisible in dark mode) */
 .fld input:not([type=checkbox]):not([type=color]),.fld select,.fld textarea,input[type=text],input[type=email],input[type=password],input[type=number],input[type=search],input[type=tel],input:not([type]),select,textarea{background-color:var(--surface-solid);color:var(--ink);border-color:var(--line)}
 input::placeholder,textarea::placeholder{color:var(--ink-3);opacity:1}
+
+/* artwork: hero background + page banners */
+.page-banner{display:block;width:100%;height:auto;border-radius:20px;margin:0 0 26px;border:1px solid var(--line);box-shadow:var(--shadow-strong)}
+.hero-art{display:none}
+[data-theme="dark"] .hero-art{display:block;position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#050b18 0%,rgba(5,11,24,.78) 38%,rgba(5,11,24,.1) 70%),linear-gradient(180deg,rgba(5,11,24,.15),#081326 98%),url(hero.jpg) 72% 50%/cover no-repeat;opacity:1}
+[data-theme="dark"] .hero{background:#050b18}
+[data-theme="dark"] .hero::before{opacity:.18}
+@media(min-width:900px){
+  [data-theme="dark"] .hero{text-align:left;padding:120px 0 90px}
+  [data-theme="dark"] .hero h1,[data-theme="dark"] .hero p.lead{margin-left:0;margin-right:0;max-width:560px}
+  [data-theme="dark"] .hero .cta,[data-theme="dark"] .hero .trust{justify-content:flex-start}
+}
+@media(max-width:899px){
+  [data-theme="dark"] .hero-art{background:linear-gradient(180deg,rgba(5,11,24,.55),rgba(5,11,24,.88) 70%,#081326),url(hero.jpg) 78% 20%/cover no-repeat}
+}
+[data-theme="dark"] .hero .float{display:none}
