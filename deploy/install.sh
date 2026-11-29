@@ -62,7 +62,9 @@ server {
   server_name _;
   client_max_body_size 2m;
   server_tokens off;
+  include /etc/nginx/vault-redirect.conf;
 
+  location ^~ /.well-known/acme-challenge/ { root /var/www/certbot; }
   location /api/auth/ {
     limit_req zone=vault_auth burst=10 nodelay;
     include /etc/nginx/vault-proxy.conf;
@@ -82,6 +84,38 @@ proxy_set_header X-Real-IP $vault_ip;
 proxy_set_header X-Forwarded-Proto $vault_proto;
 proxy_read_timeout 30s;
 CONF
+
+# Optional domain + https (deploy/set-domain.sh writes the domain here)
+mkdir -p /var/www/certbot
+DOMAIN=""; [ -f /etc/vault-store.domain ] && DOMAIN=$(tr -d '[:space:]' < /etc/vault-store.domain)
+: > /etc/nginx/vault-redirect.conf
+if [ -n "$DOMAIN" ] && [ -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ]; then
+  # plain http -> https, except requests that arrive through the local Cloudflare tunnel
+  cat > /etc/nginx/vault-redirect.conf <<REDIR
+if (\$vault_tunnel = 0) { return 301 https://$DOMAIN\$request_uri; }
+REDIR
+  cat >> /etc/nginx/sites-available/vault-store <<SSLCONF
+
+server {
+  listen 443 ssl http2;
+  listen [::]:443 ssl http2;
+  server_name $DOMAIN www.$DOMAIN;
+  ssl_certificate /etc/letsencrypt/live/$DOMAIN/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/$DOMAIN/privkey.pem;
+  ssl_protocols TLSv1.2 TLSv1.3;
+  client_max_body_size 2m;
+  server_tokens off;
+
+  location /api/auth/ {
+    limit_req zone=vault_auth burst=10 nodelay;
+    include /etc/nginx/vault-proxy.conf;
+  }
+  location / {
+    include /etc/nginx/vault-proxy.conf;
+  }
+}
+SSLCONF
+fi
 
 ln -sf /etc/nginx/sites-available/vault-store /etc/nginx/sites-enabled/vault-store
 rm -f /etc/nginx/sites-enabled/default

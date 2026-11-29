@@ -110,3 +110,8 @@ Firebase also needs your https domain under Authentication → Settings → Auth
 `sudo bash deploy/cloudflare-tunnel.sh` installs cloudflared and prints a `https://….trycloudflare.com` address for the whole store.
 The address changes if the tunnel restarts. The Python server needs a real server (this VPS), so Cloudflare Pages/Workers cannot host it;
 the tunnel puts Cloudflare's https in front of it instead. A permanent address needs your own domain (named tunnel).
+
+## Your own domain with free https
+1. At your domain provider add an **A record** `@` → your server IP (and `www` → same IP). On Cloudflare DNS set them to *DNS only* (grey cloud).
+2. On the server: `sudo bash deploy/set-domain.sh yourdomain.com` — gets a Let's Encrypt certificate, turns on https and redirects http to https. Renewal is automatic.
+3. Updates later (`deploy/update.sh`) keep the domain and https settings.
