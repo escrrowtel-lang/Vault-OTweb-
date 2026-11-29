@@ -159,7 +159,7 @@
   function authModal(mode) {
     mode = mode === "register" ? "register" : "login";
     var ref = ""; try { ref = localStorage.getItem("ref") || ""; } catch (e) {}
-    var m = modal('<div class="authm"><div class="am-ico"><img src="assets/logo.svg" alt="" width="44" height="44"></div><h3 id="am-t"></h3><p class="muted" id="am-s"></p>' +
+    var m = modal('<div class="authm"><div class="am-ico"><img src="assets/logo.png" alt="" width="44" height="44"></div><h3 id="am-t"></h3><p class="muted" id="am-s"></p>' +
       '<div id="am-g" hidden><div id="am-gb"></div><div class="or"><span>or continue with email</span></div></div>' +
       '<form class="form" id="am-f"><label class="fld" id="am-nm" hidden><span>Name (optional)</span><input name="name" autocomplete="name"></label>' +
       '<label class="fld"><span>Email address</span><input name="email" type="email" required autocomplete="email" placeholder="name@gmail.com"></label>' +
@@ -230,7 +230,7 @@
   }
   function renderHeader(user) {
     loggedIn = !!user;
-    var h = '<header class="nav"><div class="wrap"><a class="logo" href="index.html"><img src="assets/logo.svg" alt="" width="34" height="34"><span id="brand-name">' + esc(S.BRAND) + "</span></a>" +
+    var h = '<header class="nav"><div class="wrap"><a class="logo" href="index.html"><img src="assets/logo.png" alt="" width="34" height="34"><span id="brand-name">' + esc(S.BRAND) + "</span></a>" +
       '<button class="burger" aria-label="Menu" id="burger">☰</button><nav id="menu">' +
       nav.map(function (l) { return '<a href="' + l[0] + '"' + (path === l[0] ? ' class="on"' : "") + ">" + l[1] + "</a>"; }).join("") +
       (user ? "" : '<a class="btn btn-primary btn-sm" href="account.html">Login / Sign up</a>') + '<button class="theme-toggle" id="qsBtn" type="button" aria-label="Quick search" title="Search (press /)">⌕</button><button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle dark mode" title="Light / dark">☾</button>' + (user ? profileMenu(user) : "") + '</nav></div></header>';
@@ -254,7 +254,7 @@
     var b = $("#burger"); if (b) b.onclick = function () { $("#menu").classList.toggle("open"); };
   }
   function renderFooter() {
-    var f = '<footer><div class="wrap"><div class="fgrid"><div><a class="logo" href="index.html"><img src="assets/logo.svg" alt="" width="34" height="34">' + esc(S.BRAND) + "</a>" +
+    var f = '<footer><div class="wrap"><div class="fgrid"><div><a class="logo" href="index.html"><img src="assets/logo.png" alt="" width="34" height="34">' + esc(S.BRAND) + "</a>" +
       '<p class="muted" style="margin-top:12px;max-width:280px">' + esc(S.TAGLINE) + ".</p></div>" +
       '<div><h4>Shop</h4><a href="plans.html">All plans</a><a href="how-it-works.html">How it works</a><a href="account.html#wallet">Wallet &amp; top-up</a><a href="account.html#referral">Referral</a></div>' +
       '<div><h4>Help</h4><a href="faq.html">FAQ</a><a href="support.html">Support</a><a href="delivery.html">Delivery</a></div>' +
