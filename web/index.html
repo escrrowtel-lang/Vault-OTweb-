@@ -23,12 +23,15 @@
   <span class="float f-c" aria-hidden="true"><i>🛡</i>VPN</span>
   <span class="float f-d" aria-hidden="true"><i>✦</i>AI Tools</span>
   <div class="wrap">
-    <span class="pill"><b></b> Live stock &amp; prices · Instant wallet checkout</span>
+    <span class="pill" data-auth="out"><b></b> Live stock &amp; prices · Instant wallet checkout</span>
+    <span class="pill" data-auth="in" hidden><b></b> Welcome back, <span data-user-name></span> · Wallet <span data-user-bal></span></span>
     <h1>Your digital subscriptions,<br><span class="gradtext ul">all in one place.</span></h1>
     <p class="lead">Pick a plan, pay from your wallet and track every order from placed to delivered. Clear USD prices, live stock and no hidden charges.</p>
     <div class="cta">
-      <a class="btn btn-primary btn-lg" href="account.html">&#8594;&#8203; Login to your account</a>
-      <a class="btn btn-ghost btn-lg" href="how-it-works.html">Explore how it works &#8250;</a>
+      <a class="btn btn-primary btn-lg" data-auth="out" href="account.html">&#8594;&#8203; Login to your account</a>
+      <a class="btn btn-primary btn-lg" data-auth="in" href="plans.html" hidden>Browse plans &#8594;</a>
+      <a class="btn btn-ghost btn-lg" data-auth="out" href="how-it-works.html">Explore how it works &#8250;</a>
+      <a class="btn btn-ghost btn-lg" data-auth="in" href="account.html#orders" hidden>My orders &#8250;</a>
     </div>
     <div class="trust"><span><i>&#10003;</i> Automatic delivery on instant plans</span><span><i>&#9678;</i> One wallet, USD prices</span><span><i>&#9636;</i> Order tracking &amp; refunds</span></div>
     <div class="dots" id="dots"></div>

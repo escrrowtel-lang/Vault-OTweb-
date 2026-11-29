@@ -242,6 +242,12 @@
       document.addEventListener("keydown", function (e) { if (e.key === "Escape") pmenu.hidden = true; });
       $("#pmOut").onclick = function () { api("POST", "/api/auth/logout", {}).then(function () { location.href = "index.html"; }); };
     }
+    document.querySelectorAll("[data-auth]").forEach(function (n) { n.hidden = (n.getAttribute("data-auth") === "in") !== !!user; });
+    if (user) {
+      var first = String(user.name || user.email || "").split(/[\s@]/)[0];
+      document.querySelectorAll("[data-user-name]").forEach(function (n) { n.textContent = first; });
+      document.querySelectorAll("[data-user-bal]").forEach(function (n) { n.textContent = money(user.balance); });
+    }
     var old = document.querySelector(".tabbar"); if (old) old.remove();
     document.body.insertAdjacentHTML("beforeend", tabBar(user));
     document.querySelector(".tabbar [data-qs]").addEventListener("click", function (e) { e.preventDefault(); if (window.Fx && Fx.openSearch) Fx.openSearch(); });
