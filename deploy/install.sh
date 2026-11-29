@@ -49,7 +49,12 @@ WantedBy=multi-user.target
 UNIT
 
 cat > /etc/nginx/sites-available/vault-store <<'CONF'
-limit_req_zone $binary_remote_addr zone=vault_auth:10m rate=10r/m;
+# Real visitor address/scheme: trusted ONLY when the request comes through the local Cloudflare tunnel (127.0.0.1),
+# so nobody can spoof CF-Connecting-IP by hitting the server directly.
+map $remote_addr $vault_tunnel { 127.0.0.1 1; ::1 1; default 0; }
+map "$vault_tunnel:$http_cf_connecting_ip" $vault_ip { "~^1:(.+)$" $1; default $remote_addr; }
+map "$vault_tunnel:$http_x_forwarded_proto" $vault_proto { "~^1:https$" https; default $scheme; }
+limit_req_zone $vault_ip zone=vault_auth:10m rate=10r/m;
 
 server {
   listen 80 default_server;
@@ -73,8 +78,8 @@ proxy_pass http://127.0.0.1:8000;
 proxy_http_version 1.1;
 proxy_set_header Connection "";
 proxy_set_header Host $host;
-proxy_set_header X-Real-IP $remote_addr;
-proxy_set_header X-Forwarded-Proto $scheme;
+proxy_set_header X-Real-IP $vault_ip;
+proxy_set_header X-Forwarded-Proto $vault_proto;
 proxy_read_timeout 30s;
 CONF
 

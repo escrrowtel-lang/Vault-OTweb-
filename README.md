@@ -105,3 +105,8 @@ Every Google sign-in is then also registered in that Firebase project (Authentic
 several sites. Enable Google as a provider under Authentication → Sign-in method, and use that project's Web OAuth Client ID
 (Google Cloud Console → Credentials → "Web client (auto created by Google Service)") as the Google Client ID above.
 Firebase also needs your https domain under Authentication → Settings → Authorized domains.
+
+## Free https address with Cloudflare (no domain)
+`sudo bash deploy/cloudflare-tunnel.sh` installs cloudflared and prints a `https://….trycloudflare.com` address for the whole store.
+The address changes if the tunnel restarts. The Python server needs a real server (this VPS), so Cloudflare Pages/Workers cannot host it;
+the tunnel puts Cloudflare's https in front of it instead. A permanent address needs your own domain (named tunnel).
