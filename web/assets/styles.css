@@ -600,3 +600,9 @@ input:-webkit-autofill,input:-webkit-autofill:hover,input:-webkit-autofill:focus
 input,select,textarea{color:var(--ink)}
 .modal,.authm{color:var(--ink)}
 .modal label,.modal .fld span,.form label{color:var(--ink-2)}
+
+/* phone fix: some Android ROMs map system-ui to a decorative serif; use safe fonts first */
+html,body,button,input,select,textarea{font-family:Roboto,"Helvetica Neue",Arial,"Segoe UI",Inter,sans-serif}
+/* inputs: never hard white (white text on white was invisible in dark mode) */
+.fld input:not([type=checkbox]):not([type=color]),.fld select,.fld textarea,input[type=text],input[type=email],input[type=password],input[type=number],input[type=search],input[type=tel],input:not([type]),select,textarea{background-color:var(--surface-solid);color:var(--ink);border-color:var(--line)}
+input::placeholder,textarea::placeholder{color:var(--ink-3);opacity:1}
