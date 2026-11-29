@@ -593,3 +593,10 @@ footer .logo{color:#fff}
   .profile{padding:18px}
   footer{padding-bottom:20px}
 }
+
+/* browser autofill keeps its own pale background: force readable colours in both themes */
+input:-webkit-autofill,input:-webkit-autofill:hover,input:-webkit-autofill:focus,select:-webkit-autofill,textarea:-webkit-autofill{-webkit-text-fill-color:var(--ink)!important;caret-color:var(--ink);box-shadow:0 0 0 1000px var(--surface-solid) inset!important;border-color:var(--line);transition:background-color 9999s ease-in-out 0s}
+[data-theme="dark"] input:-webkit-autofill,[data-theme="dark"] input:-webkit-autofill:focus{box-shadow:0 0 0 1000px #0b1830 inset!important}
+input,select,textarea{color:var(--ink)}
+.modal,.authm{color:var(--ink)}
+.modal label,.modal .fld span,.form label{color:var(--ink-2)}
