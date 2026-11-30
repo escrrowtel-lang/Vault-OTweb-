@@ -1,0 +1,320 @@
+[
+ {
+  "group": "Streaming",
+  "name": "Netflix",
+  "emoji": "🎬",
+  "slug": "netflix"
+ },
+ {
+  "group": "Streaming",
+  "name": "Prime Video",
+  "emoji": "📺",
+  "slug": "prime-video"
+ },
+ {
+  "group": "Streaming",
+  "name": "Disney+ Hotstar",
+  "emoji": "✨",
+  "slug": "disney-hotstar"
+ },
+ {
+  "group": "Streaming",
+  "name": "SonyLIV",
+  "emoji": "🎞",
+  "slug": "sonyliv"
+ },
+ {
+  "group": "Streaming",
+  "name": "ZEE5",
+  "emoji": "📡",
+  "slug": "zee5"
+ },
+ {
+  "group": "Streaming",
+  "name": "YouTube Premium",
+  "emoji": "▶",
+  "slug": "youtube-premium"
+ },
+ {
+  "group": "Streaming",
+  "name": "JioCinema",
+  "emoji": "🎥",
+  "slug": "jiocinema"
+ },
+ {
+  "group": "Streaming",
+  "name": "Crunchyroll",
+  "emoji": "🍥",
+  "slug": "crunchyroll"
+ },
+ {
+  "group": "Streaming",
+  "name": "Apple TV+",
+  "emoji": "🍏",
+  "slug": "apple-tv"
+ },
+ {
+  "group": "Streaming",
+  "name": "HBO Max",
+  "emoji": "🎭",
+  "slug": "hbo-max"
+ },
+ {
+  "group": "Streaming",
+  "name": "Hulu",
+  "emoji": "🟢",
+  "slug": "hulu"
+ },
+ {
+  "group": "Streaming",
+  "name": "Sun NXT",
+  "emoji": "☀",
+  "slug": "sun-nxt"
+ },
+ {
+  "group": "Streaming",
+  "name": "Discovery+",
+  "emoji": "🌍",
+  "slug": "discovery"
+ },
+ {
+  "group": "Streaming",
+  "name": "Lionsgate Play",
+  "emoji": "🦁",
+  "slug": "lionsgate-play"
+ },
+ {
+  "group": "Streaming",
+  "name": "MX Player",
+  "emoji": "⏯",
+  "slug": "mx-player"
+ },
+ {
+  "group": "Streaming",
+  "name": "Aha",
+  "emoji": "🎬",
+  "slug": "aha"
+ },
+ {
+  "group": "Music",
+  "name": "Spotify",
+  "emoji": "🎧",
+  "slug": "spotify"
+ },
+ {
+  "group": "Music",
+  "name": "Apple Music",
+  "emoji": "🎵",
+  "slug": "apple-music"
+ },
+ {
+  "group": "Music",
+  "name": "YouTube Music",
+  "emoji": "🎶",
+  "slug": "youtube-music"
+ },
+ {
+  "group": "Music",
+  "name": "JioSaavn",
+  "emoji": "🎼",
+  "slug": "jiosaavn"
+ },
+ {
+  "group": "Music",
+  "name": "Gaana",
+  "emoji": "🎤",
+  "slug": "gaana"
+ },
+ {
+  "group": "Music",
+  "name": "Amazon Music",
+  "emoji": "🎙",
+  "slug": "amazon-music"
+ },
+ {
+  "group": "Music",
+  "name": "Tidal",
+  "emoji": "🌊",
+  "slug": "tidal"
+ },
+ {
+  "group": "Music",
+  "name": "Deezer",
+  "emoji": "🎚",
+  "slug": "deezer"
+ },
+ {
+  "group": "AI Tools",
+  "name": "ChatGPT",
+  "emoji": "🤖",
+  "slug": "chatgpt"
+ },
+ {
+  "group": "AI Tools",
+  "name": "Gemini",
+  "emoji": "💠",
+  "slug": "gemini"
+ },
+ {
+  "group": "AI Tools",
+  "name": "Claude",
+  "emoji": "🧠",
+  "slug": "claude"
+ },
+ {
+  "group": "AI Tools",
+  "name": "Perplexity",
+  "emoji": "🔎",
+  "slug": "perplexity"
+ },
+ {
+  "group": "AI Tools",
+  "name": "Midjourney",
+  "emoji": "🎨",
+  "slug": "midjourney"
+ },
+ {
+  "group": "AI Tools",
+  "name": "Microsoft Copilot",
+  "emoji": "🛰",
+  "slug": "microsoft-copilot"
+ },
+ {
+  "group": "AI Tools",
+  "name": "Grok",
+  "emoji": "⚡",
+  "slug": "grok"
+ },
+ {
+  "group": "Design & Work",
+  "name": "Canva",
+  "emoji": "🖌",
+  "slug": "canva"
+ },
+ {
+  "group": "Design & Work",
+  "name": "Adobe",
+  "emoji": "🅰",
+  "slug": "adobe"
+ },
+ {
+  "group": "Design & Work",
+  "name": "CapCut",
+  "emoji": "✂",
+  "slug": "capcut"
+ },
+ {
+  "group": "Design & Work",
+  "name": "Microsoft 365",
+  "emoji": "📎",
+  "slug": "microsoft-365"
+ },
+ {
+  "group": "Design & Work",
+  "name": "Notion",
+  "emoji": "📝",
+  "slug": "notion"
+ },
+ {
+  "group": "Design & Work",
+  "name": "Grammarly",
+  "emoji": "✍",
+  "slug": "grammarly"
+ },
+ {
+  "group": "Design & Work",
+  "name": "LinkedIn Premium",
+  "emoji": "💼",
+  "slug": "linkedin-premium"
+ },
+ {
+  "group": "Learning",
+  "name": "Duolingo",
+  "emoji": "🦉",
+  "slug": "duolingo"
+ },
+ {
+  "group": "Learning",
+  "name": "Coursera",
+  "emoji": "🎓",
+  "slug": "coursera"
+ },
+ {
+  "group": "Learning",
+  "name": "Skillshare",
+  "emoji": "📚",
+  "slug": "skillshare"
+ },
+ {
+  "group": "VPN",
+  "name": "NordVPN",
+  "emoji": "🛡",
+  "slug": "nordvpn"
+ },
+ {
+  "group": "VPN",
+  "name": "ExpressVPN",
+  "emoji": "🔐",
+  "slug": "expressvpn"
+ },
+ {
+  "group": "VPN",
+  "name": "Surfshark",
+  "emoji": "🦈",
+  "slug": "surfshark"
+ },
+ {
+  "group": "VPN",
+  "name": "ProtonVPN",
+  "emoji": "🔒",
+  "slug": "protonvpn"
+ },
+ {
+  "group": "Gaming",
+  "name": "Xbox Game Pass",
+  "emoji": "🎮",
+  "slug": "xbox-game-pass"
+ },
+ {
+  "group": "Gaming",
+  "name": "PlayStation Plus",
+  "emoji": "🕹",
+  "slug": "playstation-plus"
+ },
+ {
+  "group": "Gaming",
+  "name": "Steam",
+  "emoji": "♨",
+  "slug": "steam"
+ },
+ {
+  "group": "Gaming",
+  "name": "Discord Nitro",
+  "emoji": "💬",
+  "slug": "discord-nitro"
+ },
+ {
+  "group": "Social",
+  "name": "Telegram Premium",
+  "emoji": "✈",
+  "slug": "telegram-premium"
+ },
+ {
+  "group": "Social",
+  "name": "Snapchat+",
+  "emoji": "👻",
+  "slug": "snapchat"
+ },
+ {
+  "group": "Social",
+  "name": "Tinder",
+  "emoji": "🔥",
+  "slug": "tinder"
+ },
+ {
+  "group": "Social",
+  "name": "Bumble",
+  "emoji": "🐝",
+  "slug": "bumble"
+ }
+]

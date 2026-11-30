@@ -3,6 +3,7 @@
   python3 server/manage.py create-admin you@example.com      (prompts for the password; it is not shown on screen)
   python3 server/manage.py set-password you@example.com
   python3 server/manage.py delete-user you@example.com       (account + uski orders/wallet/sessions hata deta hai)
+  python3 server/manage.py seed-apps [--show]                (50+ OTT/music/AI/VPN app categories + icons; hidden unless --show)
   python3 server/manage.py seed-demo                         (sirf layout dekhne ke liye DEMO products)
   python3 server/manage.py migrate-sqlite /path/store.db     (purana SQLite data -> Postgres/Supabase; DATABASE_URL set ho)
   python3 server/manage.py backup-json /path/backup.json     (poora backup, SQLite ya Postgres dono se)
@@ -141,6 +142,27 @@ def main():
             conn.execute("UPDATE users SET referred_by=NULL WHERE referred_by=?", (uid,))
             conn.execute("DELETE FROM users WHERE id=?", (uid,))
             print("User deleted:", sys.argv[2])
+        elif cmd == "seed-apps":
+            import json, shutil
+            root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web", "assets", "apps")
+            apps = json.load(open(os.path.join(root, "apps.json"), encoding="utf-8"))
+            os.makedirs(db.UPLOAD_DIR, exist_ok=True)
+            show = 1 if "--show" in sys.argv else 0
+            added = updated = 0
+            have = {r["name"].lower(): r for r in conn.execute("SELECT id,name,image FROM categories")}
+            pos = (conn.execute("SELECT COALESCE(MAX(position),0) AS p FROM categories").fetchone()["p"] or 0) + 1
+            for a in apps:
+                fn = "app-%s.png" % a["slug"]
+                shutil.copyfile(os.path.join(root, a["slug"] + ".png"), os.path.join(db.UPLOAD_DIR, fn))
+                url = "/uploads/" + fn
+                row = have.get(a["name"].lower())
+                if row:
+                    if not row["image"]:
+                        conn.execute("UPDATE categories SET image=? WHERE id=?", (url, row["id"])); updated += 1
+                else:
+                    conn.execute("INSERT INTO categories(name,emoji,position,active,image) VALUES(?,?,?,?,?)", (a["name"], a["emoji"], pos, show, url))
+                    pos += 1; added += 1
+            print("Categories added: %d, icons set on existing: %d (%s)" % (added, updated, "visible" if show else "hidden - enable each in Admin > Catalog when you add products"))
         elif cmd == "seed-demo":
             seed_demo(conn)
             print("Demo data added. Hide or remove it in the admin panel before launch.")
