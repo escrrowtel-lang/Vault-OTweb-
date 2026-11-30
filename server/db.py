@@ -238,6 +238,11 @@ DEFAULT_SETTINGS = {
     "support_url": "",
     "site_url": "",
     "upi_auto": "0",
+    "imap_host": "imap.gmail.com",
+    "imap_user": "",
+    "imap_pass": "",
+    "binance_api_key": "",
+    "binance_api_secret": "",
     "google_client_id": "",
     "firebase_api_key": "",
     "upi_alert_senders": "",
@@ -381,6 +386,9 @@ def init():
 def _seed_settings(c):
     for k, v in DEFAULT_SETTINGS.items():
         c.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO NOTHING", (k, v))
+
+
+SECRET_SETTINGS = ("imap_pass", "binance_api_key", "binance_api_secret")
 
 
 def get_settings(conn):

@@ -97,8 +97,8 @@ def api_settings(r):
         "usdt_address": s["usdt_address"] if "usdt_bep20" in en else "",
         "support_text": s["support_text"], "support_url": s["support_url"],
         "google_client_id": s.get("google_client_id", ""),
-        "upi_auto": s["upi_auto"] == "1" and bool(os.environ.get("IMAP_USER")),
-        "binance_auto": s["binance_auto"] == "1" and bool(os.environ.get("BINANCE_API_KEY")),
+        "upi_auto": s["upi_auto"] == "1" and bool(autopay.cfg(s, "imap_user", "IMAP_USER")),
+        "binance_auto": s["binance_auto"] == "1" and bool(autopay.cfg(s, "binance_api_key", "BINANCE_API_KEY")),
     }
 
 
@@ -692,13 +692,21 @@ def adm_supplier_import(r):
 
 @route("GET", "/api/admin/settings", "admin")
 def adm_settings_get(r):
-    return {"settings": get_settings(r.conn)}
+    st = get_settings(r.conn)
+    hints = {}
+    for k in db.SECRET_SETTINGS:
+        v = st.get(k, "")
+        hints[k] = ("saved \u2022\u2022\u2022\u2022" + v[-4:]) if len(v) >= 8 else ("saved" if v else "")
+        st[k] = ""
+    return {"settings": st, "secret_hints": hints}
 
 
 @route("GET", "/api/admin/autopay", "admin")
 def adm_autopay(r):
-    env = lambda *k: all(os.environ.get(x) for x in k)
-    return {"mail_env": env("IMAP_HOST", "IMAP_USER", "IMAP_PASS"), "binance_env": env("BINANCE_API_KEY", "BINANCE_API_SECRET"),
+    st = get_settings(r.conn)
+    ok = lambda *p: all(autopay.cfg(st, a, b) for a, b in p)
+    return {"mail_env": ok(("imap_host", "IMAP_HOST"), ("imap_user", "IMAP_USER"), ("imap_pass", "IMAP_PASS")),
+            "binance_env": ok(("binance_api_key", "BINANCE_API_KEY"), ("binance_api_secret", "BINANCE_API_SECRET")),
             "status": autopay.STATUS}
 
 
@@ -715,6 +723,10 @@ def adm_settings_set(r):
         for k, v in r.body.items():
             if k in allowed:
                 v = str(v).strip()
+                if k in db.SECRET_SETTINGS and not v:
+                    continue  # empty = keep the saved secret
+                if k in ("imap_host", "imap_user", "imap_pass", "binance_api_key", "binance_api_secret") and (len(v) > 300 or re.search(r"[\r\n\x00]", v)):
+                    raise ApiError(400, "Invalid value for %s" % k)
                 if k in ("min_deposit", "max_deposit", "referral_reward"):
                     to_cents(v)
                 if k == "usd_inr_rate" and not re.match(r"^\d+(\.\d+)?$", v):
@@ -732,7 +744,7 @@ def adm_settings_set(r):
                 if k in ("bsc_rpc", "support_url") and v and not v.startswith("https://"):
                     raise ApiError(400, "%s must start with https://" % k)
                 r.conn.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (k, v))
-        store.audit(r.conn, r.user["id"], "settings_update", ",".join(k for k in r.body if k in allowed))
+        store.audit(r.conn, r.user["id"], "settings_update", ",".join(k for k in r.body if k in allowed and not (k in db.SECRET_SETTINGS and not str(r.body[k]).strip())))
     return {"ok": True}
 
 

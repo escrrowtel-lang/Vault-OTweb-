@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# (Ab yeh sab Admin panel > Settings se bhi daal sakte ho; yeh script sirf optional fallback hai.)
 # Automatic payment verification ke secrets /etc/vault-store.env mein daalo (screen/history mein nahi dikhte).
 #   sudo bash deploy/set-autopay.sh
 # 1) UPI: ek Gmail/mailbox jahan bank/FamPay ke "credited" alerts aate hain. Gmail mein 2-step verification on karke

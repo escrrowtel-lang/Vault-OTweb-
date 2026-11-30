@@ -4,7 +4,7 @@
 - Binance ID: Binance Pay trade history API (read-only key) se incoming transfer.
 
 Dono jagah user ka bataya hua amount kabhi nahi maana jata: amount hamesha email / API se aata hai.
-Secrets sirf environment se (IMAP_HOST, IMAP_USER, IMAP_PASS, BINANCE_API_KEY, BINANCE_API_SECRET).
+Secrets admin panel (Settings) se, ya fallback ke taur par environment se (IMAP_*, BINANCE_API_*). Browser ko kabhi wapas nahi bheje jaate.
 """
 import email
 import hashlib
@@ -146,11 +146,16 @@ def try_match_deposit(conn, method, ref):
 
 
 # ------------------------------------------------------------------ UPI (IMAP)
+def cfg(s, setting, env, default=""):
+    """Admin-panel value first, server environment as fallback."""
+    return (s.get(setting) or "").strip() or os.environ.get(env, default)
+
+
 def poll_mail(conn, client_factory=None):
     s = get_settings(conn)
     if s.get("upi_auto") != "1":
         return 0
-    host, user, pw = os.environ.get("IMAP_HOST", ""), os.environ.get("IMAP_USER", ""), os.environ.get("IMAP_PASS", "")
+    host, user, pw = cfg(s, "imap_host", "IMAP_HOST"), cfg(s, "imap_user", "IMAP_USER"), cfg(s, "imap_pass", "IMAP_PASS")
     if not (host and user and pw):
         return 0
     box = (client_factory or (lambda: imaplib.IMAP4_SSL(host, int(os.environ.get("IMAP_PORT", "993")), timeout=30)))()
@@ -193,7 +198,7 @@ def _binance_get(path, params, key, secret):
 
 def poll_binance(conn, call=_binance_get):
     s = get_settings(conn)
-    key, secret = os.environ.get("BINANCE_API_KEY", ""), os.environ.get("BINANCE_API_SECRET", "")
+    key, secret = cfg(s, "binance_api_key", "BINANCE_API_KEY"), cfg(s, "binance_api_secret", "BINANCE_API_SECRET")
     if s.get("binance_auto") != "1" or not (key and secret):
         return 0
     out = call("/sapi/v1/pay/transactions", {"startTime": int((time.time() - 3 * 86400) * 1000), "limit": 100}, key, secret)

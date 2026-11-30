@@ -186,6 +186,27 @@ class Http(unittest.TestCase):
         except urllib.error.HTTPError as e:
             return e.code, json.loads(e.read().decode())
 
+    def test_autopay_secrets_from_admin_panel(self):
+        import autopay
+        store.create_user(conn, "secadm@example.com", "password123", is_admin=1)
+        adm = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+        self.assertEqual(self.call("POST", "/api/auth/login", {"email": "secadm@example.com", "password": "password123"}, opener=adm)[0], 200)
+        body = {"imap_user": "pay@example.com", "imap_pass": "abcdabcdabcdabcd", "binance_api_key": "KEY1234567890", "binance_api_secret": "SECRET1234567890"}
+        self.assertEqual(self.call("POST", "/api/admin/settings", body, opener=adm)[0], 200)
+        d = self.call("GET", "/api/admin/settings", opener=adm)[1]
+        self.assertEqual(d["settings"]["imap_pass"], "")           # secret wapas browser ko nahi jaata
+        self.assertEqual(d["settings"]["binance_api_secret"], "")
+        self.assertEqual(d["settings"]["imap_user"], "pay@example.com")
+        self.assertTrue(d["secret_hints"]["imap_pass"].startswith("saved"))
+        self.assertNotIn("abcdabcdabcdabcd", json.dumps(d))
+        # khali value = purana secret rahe
+        self.call("POST", "/api/admin/settings", {"imap_pass": "", "binance_api_key": ""}, opener=adm)
+        st = {r["key"]: r["value"] for r in conn.execute("SELECT key,value FROM settings")}
+        self.assertEqual(st["imap_pass"], "abcdabcdabcdabcd")
+        self.assertEqual(autopay.cfg(st, "binance_api_key", "BINANCE_API_KEY"), "KEY1234567890")
+        self.assertTrue(self.call("GET", "/api/admin/autopay", opener=adm)[1]["mail_env"])
+        self.assertNotIn("abcdabcdabcdabcd", json.dumps(self.call("GET", "/api/settings")[1]))
+
     def test_http_end_to_end(self):
         s, _ = self.call("POST", "/api/auth/register", {"email": "web@example.com", "password": "password123"})
         self.assertEqual(s, 200)
