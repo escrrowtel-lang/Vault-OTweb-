@@ -625,26 +625,43 @@ input::placeholder,textarea::placeholder{color:var(--ink-3);opacity:1}
 
 /* cinematic intro */
 .intro-lock{overflow:hidden}
-.intro{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#02060f;cursor:pointer;overflow:hidden}
-.intro .in-l,.intro .in-r{position:absolute;top:0;bottom:0;width:50%;background:radial-gradient(120% 80% at 100% 50%,#0b1f45,#02060f 70%);transition:transform .85s cubic-bezier(.77,0,.18,1)}
-.intro .in-l{left:0;border-right:1px solid rgba(85,200,244,.35)}
-.intro .in-r{right:0;border-left:1px solid rgba(85,200,244,.35);background:radial-gradient(120% 80% at 0% 50%,#0b1f45,#02060f 70%)}
-.intro.open .in-l{transform:translateX(-101%)}
-.intro.open .in-r{transform:translateX(101%)}
-.intro .in-c{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;transition:opacity .45s,transform .85s cubic-bezier(.77,0,.18,1)}
-.intro.open .in-c{opacity:0;transform:scale(1.35)}
-.intro .in-c img{border-radius:30px;filter:drop-shadow(0 0 28px rgba(56,140,255,.75));opacity:0;transform:scale(.55);animation:inLogo 1s .15s cubic-bezier(.2,.9,.2,1) forwards}
-.intro .in-ring{position:absolute;top:-34px;width:200px;height:200px;pointer-events:none}
-.intro .in-ring i{position:absolute;inset:0;border-radius:50%;border:2px solid transparent;border-top-color:#55c8f4;border-right-color:rgba(77,147,255,.5);animation:inSpin 1.6s linear infinite;opacity:0;animation-fill-mode:forwards}
-.intro .in-ring i:nth-child(2){inset:14px;border-top-color:#4d93ff;border-right-color:transparent;border-left-color:rgba(85,200,244,.45);animation-duration:2.2s;animation-direction:reverse}
-.intro .in-ring i{animation-name:inSpin,inFade;animation-duration:1.6s,.6s;animation-delay:0s,.3s}
-.intro .in-t{margin-top:26px;font-size:46px;font-weight:800;letter-spacing:.34em;padding-left:.34em;background:linear-gradient(180deg,#fff,#9fb4d0 55%,#e8f0ff);-webkit-background-clip:text;background-clip:text;color:transparent;opacity:0;transform:translateY(14px);animation:inUp .8s .7s ease forwards}
-.intro .in-s{display:flex;align-items:center;gap:14px;margin-top:2px;font-size:15px;font-weight:700;letter-spacing:.7em;padding-left:.7em;color:#8fb4ff;opacity:0;animation:inUp .8s 1s ease forwards}
-.intro .in-s span{width:42px;height:1px;background:linear-gradient(90deg,transparent,#55c8f4)}
+.intro{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#02060f;cursor:pointer;overflow:hidden;color:#fff}
+.intro .in-bg{position:absolute;inset:-4%;background:linear-gradient(180deg,rgba(2,6,15,.7),rgba(2,6,15,.92)),url(hero.jpg) 70% 40%/cover no-repeat;opacity:0;animation:inFade 1.4s .1s ease forwards,inZoom 6s ease-out forwards}
+.intro .in-grid{position:absolute;inset:0;background-image:linear-gradient(rgba(77,147,255,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(77,147,255,.08) 1px,transparent 1px);background-size:44px 44px;-webkit-mask-image:radial-gradient(circle at 50% 50%,#000,transparent 70%);mask-image:radial-gradient(circle at 50% 50%,#000,transparent 70%);opacity:0;animation:inFade 1.2s .3s ease forwards}
+.intro .in-dots b{position:absolute;bottom:-10px;width:4px;height:4px;border-radius:50%;background:#55c8f4;box-shadow:0 0 10px #55c8f4;opacity:0;animation:inRise 4s linear infinite}
+.intro .in-l,.intro .in-r{position:absolute;top:0;bottom:0;width:50%;z-index:3;background:radial-gradient(120% 80% at 100% 50%,#0b1f45,#02060f 70%);transition:transform .95s cubic-bezier(.77,0,.18,1);transform:translateX(-101%)}
+.intro .in-r{right:0;background:radial-gradient(120% 80% at 0% 50%,#0b1f45,#02060f 70%);transform:translateX(101%)}
+.intro .in-l{left:0}
+.intro.open .in-l,.intro.open .in-r{transform:none;border-color:rgba(85,200,244,.4)}
+.intro.open .in-l{border-right:1px solid rgba(85,200,244,.5)}
+.intro.open .in-r{border-left:1px solid rgba(85,200,244,.5)}
+.intro .in-skip{position:absolute;top:18px;right:18px;z-index:4;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);color:#cfe0ff;font:600 13px Roboto,Arial,sans-serif;letter-spacing:.06em;padding:8px 16px;border-radius:999px;cursor:pointer;backdrop-filter:blur(6px)}
+.intro .in-c{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;text-align:center;padding:0 22px;max-width:640px}
+.intro.open .in-c{opacity:0;transform:scale(1.25);transition:opacity .5s,transform .95s cubic-bezier(.77,0,.18,1)}
+.intro .in-badge{position:relative;width:124px;height:124px;margin-bottom:22px}
+.intro .in-badge img{position:relative;border-radius:30px;filter:drop-shadow(0 0 30px rgba(56,140,255,.8));opacity:0;transform:scale(.5);animation:inLogo 1s .2s cubic-bezier(.2,.9,.2,1) forwards}
+.intro .in-ring i{position:absolute;inset:-26px;border-radius:50%;border:2px solid transparent;border-top-color:#55c8f4;border-right-color:rgba(77,147,255,.5);opacity:0;animation:inSpin 1.8s linear infinite,inFade .6s .4s forwards}
+.intro .in-ring i:nth-child(2){inset:-14px;border-top-color:transparent;border-bottom-color:#4d93ff;border-left-color:rgba(85,200,244,.4);animation-duration:2.6s,.6s;animation-direction:reverse,normal}
+.intro .in-ring i:nth-child(3){inset:-40px;border:1px dashed rgba(143,180,255,.35);animation-duration:9s,.6s}
+.intro .in-hi{font-size:13px;font-weight:600;letter-spacing:.5em;padding-left:.5em;color:#7fa6e6;text-transform:uppercase;opacity:0;animation:inUp .7s .8s ease forwards}
+.intro .in-t{margin-top:6px;position:relative;font-size:54px;line-height:1.05;font-weight:800;letter-spacing:.3em;padding-left:.3em;background:linear-gradient(100deg,#8aa0c0 0%,#fff 38%,#9fb4d0 50%,#fff 62%,#8aa0c0 100%);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;opacity:0;transform:translateY(16px);animation:inUp .8s 1s ease forwards,inSheen 2.4s 1.6s ease-in-out infinite}
+.intro .in-s{display:flex;align-items:center;gap:14px;margin-top:4px;font-size:16px;font-weight:700;letter-spacing:.7em;padding-left:.7em;color:#8fb4ff;opacity:0;animation:inUp .8s 1.25s ease forwards}
+.intro .in-s span{width:48px;height:1px;background:linear-gradient(90deg,transparent,#55c8f4)}
 .intro .in-s span:last-child{background:linear-gradient(90deg,#55c8f4,transparent)}
-.intro .in-skip{margin-top:38px;font-size:12px;letter-spacing:.12em;color:#5c7192;opacity:0;animation:inUp .6s 1.6s ease forwards}
+.intro .in-tag{margin-top:26px;font-size:18px;line-height:1.5;color:#d6e2f7;opacity:0;animation:inUp .8s 1.8s ease forwards}
+.intro .in-tag em{font-style:normal;font-weight:700;background:linear-gradient(90deg,#4d93ff,#55c8f4);-webkit-background-clip:text;background-clip:text;color:transparent}
+.intro .in-chips{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:20px}
+.intro .in-chips span{font-size:13px;font-weight:600;color:#cfe0ff;padding:8px 14px;border-radius:999px;border:1px solid rgba(85,200,244,.35);background:rgba(20,50,110,.35);backdrop-filter:blur(6px);box-shadow:0 0 18px rgba(56,140,255,.18);opacity:0;transform:translateY(10px);animation:inUp .6s ease forwards}
+.intro .in-chips span:nth-child(1){animation-delay:2.2s}.intro .in-chips span:nth-child(2){animation-delay:2.45s}.intro .in-chips span:nth-child(3){animation-delay:2.7s}
+.intro .in-bar{width:220px;height:3px;margin-top:34px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden;opacity:0;animation:inFade .5s 1.6s forwards}
+.intro .in-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#4d93ff,#55c8f4);box-shadow:0 0 12px #55c8f4;animation:inBar 2.8s 1.7s cubic-bezier(.4,0,.2,1) forwards}
+.intro .in-load{margin-top:10px;font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:#5c7192;opacity:0;animation:inFade .5s 1.8s forwards}
 @keyframes inLogo{to{opacity:1;transform:scale(1)}}
 @keyframes inUp{to{opacity:1;transform:none}}
 @keyframes inSpin{to{transform:rotate(360deg)}}
 @keyframes inFade{to{opacity:1}}
-@media(max-width:640px){.intro .in-t{font-size:34px}.intro .in-s{font-size:12px}}
+@keyframes inZoom{from{transform:scale(1.08)}to{transform:scale(1)}}
+@keyframes inBar{to{width:100%}}
+@keyframes inSheen{from{background-position:120% 0}to{background-position:-120% 0}}
+@keyframes inRise{0%{transform:translateY(0);opacity:0}15%{opacity:.9}100%{transform:translateY(-110vh);opacity:0}}
+@media(max-width:640px){.intro .in-t{font-size:38px}.intro .in-s{font-size:13px}.intro .in-tag{font-size:16px}.intro .in-chips span{font-size:12px;padding:7px 12px}}
