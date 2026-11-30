@@ -107,3 +107,27 @@
   });
   window.Fx.openSearch = openSearch;
 })();
+
+/* cinematic intro: once per browser session, home page only, tap to skip */
+(function () {
+  try {
+    var home = /(^|\/)(index\.html)?$/.test(location.pathname);
+    if (!home || sessionStorage.getItem("vs_intro")) return;
+    sessionStorage.setItem("vs_intro", "1");
+  } catch (e) { return; }
+  if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  var el = document.createElement("div");
+  el.className = "intro";
+  el.setAttribute("aria-hidden", "true");
+  el.innerHTML = '<div class="in-l"></div><div class="in-r"></div><div class="in-c"><div class="in-ring"><i></i><i></i></div><img src="assets/logo.png" alt="" width="132" height="132"><div class="in-t">VAULT</div><div class="in-s"><span></span>STORE<span></span></div><div class="in-skip">Tap to skip</div></div>';
+  document.documentElement.classList.add("intro-lock");
+  document.body.appendChild(el);
+  var done = false;
+  function end() {
+    if (done) return; done = true;
+    el.classList.add("open");
+    setTimeout(function () { el.remove(); document.documentElement.classList.remove("intro-lock"); }, 900);
+  }
+  el.addEventListener("click", end);
+  setTimeout(end, 2900);
+})();
