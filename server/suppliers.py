@@ -341,6 +341,7 @@ def import_catalog(conn, row, path, markup_pct, cents_unit, dry=True):
     if dry:
         return {"total": len(items), "preview": items[:12]}
     created = updated = 0
+    akeys = store.app_keys(conn)
     cats = {r["name"]: r["id"] for r in conn.execute("SELECT id,name FROM categories").fetchall()}
     for it in items:
         with tx(conn):
@@ -351,10 +352,13 @@ def import_catalog(conn, row, path, markup_pct, cents_unit, dry=True):
             if m:  # re-sync: refresh price and stock only, keep the admin's own edits to name/description/image
                 conn.execute("UPDATE variations SET price=?, stock=? WHERE id=?", (it["price"], it["stock"], m["variation_id"]))
                 conn.execute("UPDATE supplier_items SET cost=?, needs_email=? WHERE id=?", (it["cost"], 1 if it["needs_email"] else 0, m["id"]))
+                aid = store.match_app(akeys, it["name"])  # a product that has no app yet joins the app its name mentions
+                if aid:
+                    conn.execute("UPDATE products SET app_id=? WHERE id=? AND app_id=0", (aid, m["product_id"]))
                 updated += 1
                 continue
-            pid = conn.execute("INSERT INTO products(category_id,name,description,mode,glyph,color) VALUES(?,?,?,?,?,?)",
-                               (cid, it["name"], it["description"], "manual", "mono", "#0ea5e9")).lastrowid
+            pid = conn.execute("INSERT INTO products(category_id,name,description,mode,glyph,color,app_id) VALUES(?,?,?,?,?,?,?)",
+                               (cid, it["name"], it["description"], "manual", "mono", "#0ea5e9", store.match_app(akeys, it["name"]))).lastrowid
             vid = conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock) VALUES(?,?,?,?,?,?)",
                                (pid, "Standard", it["price"], 1, 10 if row["kind"] in ("prodseller", "buyer") else 1, it["stock"])).lastrowid
             conn.execute("INSERT INTO supplier_items(supplier_id,external_id,product_id,variation_id,cost,needs_email) VALUES(?,?,?,?,?,?)",

@@ -428,8 +428,16 @@ def adm_app_delete(r):
 @route("POST", "/api/admin/apps/seed", "admin")
 def adm_apps_seed(r):
     added, updated = store.seed_apps(r.conn, db.UPLOAD_DIR)
-    store.audit(r.conn, r.user["id"], "apps_seed", "%d added" % added)
-    return {"ok": True, "added": added, "updated": updated}
+    assigned = store.auto_assign_apps(r.conn)
+    store.audit(r.conn, r.user["id"], "apps_seed", "%d added, %d products assigned" % (added, assigned))
+    return {"ok": True, "added": added, "updated": updated, "assigned": assigned}
+
+
+@route("POST", "/api/admin/apps/auto-assign", "admin")
+def adm_apps_assign(r):
+    n = store.auto_assign_apps(r.conn)
+    store.audit(r.conn, r.user["id"], "apps_auto_assign", "%d products" % n)
+    return {"ok": True, "assigned": n}
 
 
 @route("POST", "/api/admin/product", "admin")

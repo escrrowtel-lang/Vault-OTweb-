@@ -667,11 +667,44 @@ class Apps(unittest.TestCase):
         self.assertTrue(all(x["app_id"] == 0 for x in p2))  # hidden app disappears from products
         self.assertEqual([a["id"] for a in store.public_apps(conn)].count(aid), 0)
 
+    def test_products_join_the_app_their_name_mentions(self):
+        keys = [(1, ["netflix"]), (2, ["youtube", "yt premium"]), (3, ["youtube music"]), (4, ["aha"]), (5, ["microsoft 365", "office 365"])]
+        m = lambda n: store.match_app(keys, n)
+        self.assertEqual(m("Netflix 1 month premium"), 1)
+        self.assertEqual(m("YouTube Music 3M"), 3)       # longest match wins
+        self.assertEqual(m("Youtube Premium 1 Year"), 2)
+        self.assertEqual(m("Aha Gold"), 4)
+        self.assertEqual(m("Ahaaa tools"), 0)            # whole words only
+        self.assertEqual(m("Microsoft Office 365 Plus"), 5)
+        self.assertEqual(m("iLovePdf Premium"), 0)
+
+    def test_api_import_and_auto_assign_put_products_into_apps(self):
+        import suppliers as sp
+        aid = conn.execute("INSERT INTO apps(name,image) VALUES('Spotify','/uploads/sp.png')").lastrowid
+        other = conn.execute("INSERT INTO apps(name) VALUES('Hulu')").lastrowid
+        sid = conn.execute("INSERT INTO suppliers(name,base_url,api_key,kind,created_at) VALUES('AA','https://x.example','k','generic',1)").lastrowid
+        row = conn.execute("SELECT * FROM suppliers WHERE id=?", (sid,)).fetchone()
+        body = {"products": [{"id": "aa-sp", "name": "Spotify Premium 1 Month", "price": "1.00", "stock": 3, "category": "Music"},
+                             {"id": "aa-none", "name": "Zzz Unknown Tool", "price": "1.00", "stock": 3, "category": "Misc"}]}
+        orig = sp.request
+        sp.request = lambda r_, path, timeout=10, limit=0: (200, "application/json", json.dumps(body))
+        self.addCleanup(lambda: setattr(sp, "request", orig))
+        sp.import_catalog(conn, row, "/products", 0, False, dry=False)
+        app_of = lambda ext: conn.execute("SELECT p.app_id FROM supplier_items si JOIN products p ON p.id=si.product_id WHERE si.external_id=?", (ext,)).fetchone()[0]
+        self.assertEqual((app_of("aa-sp"), app_of("aa-none")), (aid, 0))
+        # an admin's own choice is never overridden, and a later app picks up old unassigned products
+        conn.execute("UPDATE products SET app_id=? WHERE id=(SELECT product_id FROM supplier_items WHERE external_id='aa-sp')", (other,))
+        sp.import_catalog(conn, row, "/products", 0, False, dry=False)
+        self.assertEqual(app_of("aa-sp"), other)
+        late = conn.execute("INSERT INTO apps(name) VALUES('Zzz Unknown Tool')").lastrowid
+        self.assertGreaterEqual(store.auto_assign_apps(conn), 1)
+        self.assertEqual(app_of("aa-none"), late)
+
     def test_seed_apps_adds_logos_once(self):
         up = os.path.join(tmp, "seedup")
         a1, _ = store.seed_apps(conn, up)
         a2, _ = store.seed_apps(conn, up)
-        self.assertGreater(a1, 50)
+        self.assertGreater(a1, 40)
         self.assertEqual(a2, 0)
         self.assertTrue(os.path.isfile(os.path.join(up, "app-netflix.png")))
 

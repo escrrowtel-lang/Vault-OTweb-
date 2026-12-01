@@ -236,6 +236,51 @@ def public_catalog(conn):
     return out
 
 
+# Extra words that also mean an app (matched as whole words). The app's own name always counts.
+APP_ALIASES = {
+    "disney hotstar": ["hotstar", "disney"], "prime video": ["amazon prime", "primevideo", "prime"], "youtube premium": ["youtube", "yt premium"],
+    "apple tv": ["appletv"], "microsoft 365": ["office 365", "office365", "microsoft office", "ms office", "m365"], "chatgpt": ["openai", "gpt"],
+    "microsoft copilot": ["copilot"], "linkedin premium": ["linkedin"], "xbox game pass": ["game pass", "xbox"], "playstation plus": ["ps plus", "playstation"],
+    "discord nitro": ["nitro", "discord"], "telegram premium": ["telegram"], "snapchat": ["snapchat plus", "snap"], "jiocinema": ["jio cinema", "jiohotstar"],
+    "amazon music": ["amazon prime music"], "sonyliv": ["sony liv"], "zee5": ["zee 5"], "hbo max": ["max"],
+}
+
+
+def _words(s):
+    return " " + re.sub(r"[^a-z0-9]+", " ", str(s).lower()).strip() + " "
+
+
+def app_keys(conn):
+    """[(app_id, [search phrases])] for every active app."""
+    out = []
+    for a in conn.execute("SELECT id,name FROM apps WHERE active=1").fetchall():
+        w = _words(a["name"]).strip()
+        out.append((a["id"], [w] + APP_ALIASES.get(w, [])))
+    return out
+
+
+def match_app(keys, product_name):
+    """Best app for a product name: the longest whole-word match wins (so "YouTube Music" beats "YouTube"). 0 = none."""
+    hay, best, best_len = _words(product_name), 0, 0
+    for aid, terms in keys:
+        for t in terms:
+            if t and (" %s " % t) in hay and len(t) > best_len:
+                best, best_len = aid, len(t)
+    return best
+
+
+def auto_assign_apps(conn):
+    """Put every product that has no app yet into the app its name mentions. Never changes a product that already has an app."""
+    keys = app_keys(conn)
+    n = 0
+    for p in conn.execute("SELECT id,name FROM products WHERE app_id=0").fetchall():
+        aid = match_app(keys, p["name"])
+        if aid:
+            conn.execute("UPDATE products SET app_id=? WHERE id=?", (aid, p["id"]))
+            n += 1
+    return n
+
+
 APPS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web", "assets", "apps")
 
 
