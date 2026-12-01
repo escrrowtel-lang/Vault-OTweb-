@@ -131,7 +131,7 @@ nginx -t
 systemctl enable --now nginx >/dev/null 2>&1 || true
 systemctl reload nginx
 
-sleep 1
+for _i in $(seq 1 60); do curl -fs http://127.0.0.1:8000/api/settings >/dev/null && break; sleep 2; done  # remote DB migrations can take ~40s
 if curl -fs http://127.0.0.1:8000/api/settings >/dev/null; then
   IP="$(curl -s https://api.ipify.org || hostname -I | awk '{print $1}')"
   echo

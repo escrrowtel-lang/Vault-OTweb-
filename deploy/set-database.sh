@@ -33,7 +33,7 @@ if [ -f "$OLD" ]; then
 fi
 
 systemctl restart vault-store
-sleep 2
+for _i in $(seq 1 60); do curl -fs http://127.0.0.1:8000/api/settings >/dev/null && break; sleep 2; done  # remote DB migrations can take ~40s
 if curl -fs http://127.0.0.1:8000/api/settings >/dev/null; then
   echo "OK: ab database Supabase hai."
   echo "Naya database hai to admin banao:  sudo bash deploy/admin.sh create-admin aapka@email.com"
