@@ -665,3 +665,23 @@ input::placeholder,textarea::placeholder{color:var(--ink-3);opacity:1}
 @keyframes inSheen{from{background-position:120% 0}to{background-position:-120% 0}}
 @keyframes inRise{0%{transform:translateY(0);opacity:0}15%{opacity:.9}100%{transform:translateY(-110vh);opacity:0}}
 @media(max-width:640px){.intro .in-t{font-size:38px}.intro .in-s{font-size:13px}.intro .in-tag{font-size:16px}.intro .in-chips span{font-size:12px;padding:7px 12px}}
+
+
+/* extras: app rows, tilt, cursor glow, aurora */
+.apps-sec{padding:38px 0 10px;overflow:hidden}
+.apps-sec .sec-head{text-align:center;margin-bottom:22px}
+.apps-rows{display:grid;gap:14px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
+.apps-row{display:flex;gap:14px;width:max-content;animation:appsL 38s linear infinite}
+.apps-row.rev{animation-direction:reverse;animation-duration:46s}
+.apps-row img{width:84px;height:84px;border-radius:22px;box-shadow:0 10px 26px rgba(10,40,120,.28);transition:transform .3s,box-shadow .3s;flex:none}
+.apps-row img:hover{transform:translateY(-6px) scale(1.08);box-shadow:0 16px 34px rgba(56,140,255,.5)}
+.apps-rows:hover .apps-row{animation-play-state:paused}
+@keyframes appsL{to{transform:translateX(-50%)}}
+.tilt-on{transition:transform .08s linear;will-change:transform;box-shadow:0 18px 40px rgba(20,60,160,.28)}
+.feat,.step,.g-cats>*{transition:transform .35s cubic-bezier(.2,.8,.2,1),box-shadow .3s}
+.cur-glow{position:fixed;left:0;top:0;width:400px;height:400px;border-radius:50%;pointer-events:none;z-index:0;opacity:0;background:radial-gradient(circle,rgba(56,140,255,.16),transparent 65%);transition:opacity .4s}
+[data-theme="light"] .cur-glow{display:none}
+[data-theme="dark"] .hero::after{content:"";position:absolute;left:-10%;right:-10%;top:-30%;height:80%;pointer-events:none;z-index:-1;background:radial-gradient(40% 60% at 30% 40%,rgba(56,140,255,.28),transparent 70%),radial-gradient(35% 55% at 75% 30%,rgba(120,80,255,.2),transparent 70%);filter:blur(30px);animation:aurora 14s ease-in-out infinite alternate}
+@keyframes aurora{from{transform:translate3d(-4%,0,0) scale(1)}to{transform:translate3d(5%,6%,0) scale(1.12)}}
+@media(max-width:640px){.apps-row img{width:64px;height:64px;border-radius:17px}.apps-row{gap:10px}}
+@media(prefers-reduced-motion:reduce){.apps-row,.hero::after{animation:none}}

@@ -144,3 +144,37 @@
   el.addEventListener("click", end);
   setTimeout(end, 4600);
 })();
+
+/* home extras: app tile rows, hero parallax, 3D tilt, cursor glow */
+(function () {
+  var fine = window.matchMedia && matchMedia("(hover:hover) and (pointer:fine)").matches;
+  var reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var A = document.getElementById("appsA"), B = document.getElementById("appsB");
+  if (A && B) {
+    fetch("assets/apps/apps.json").then(function (r) { return r.json(); }).then(function (list) {
+      var pick = list.filter(function (a) { return /Streaming|Music|AI Tools|Design|VPN|Gaming|Learning/.test(a.group); });
+      function row(el, items) {
+        var h = items.map(function (a) { return '<img src="assets/apps/' + a.slug + '.png" alt="" width="84" height="84" loading="lazy">'; }).join("");
+        el.innerHTML = h + h; /* doubled for a seamless loop */
+      }
+      var half = Math.ceil(pick.length / 2);
+      row(A, pick.slice(0, half)); row(B, pick.slice(half));
+    }).catch(function () { var s = A.closest("section"); if (s) s.hidden = true; });
+  }
+  if (reduce) return;
+  var art = document.querySelector(".hero-art");
+  if (art) window.addEventListener("scroll", function () {
+    var y = window.scrollY; if (y < 900) art.style.transform = "translate3d(0," + Math.round(y * 0.22) + "px,0) scale(1.06)";
+  }, { passive: true });
+  if (!fine) return;
+  var glow = document.createElement("div"); glow.className = "cur-glow"; document.body.appendChild(glow);
+  document.addEventListener("pointermove", function (e) { glow.style.transform = "translate(" + (e.clientX - 200) + "px," + (e.clientY - 200) + "px)"; glow.style.opacity = 1; });
+  document.addEventListener("pointermove", function (e) {
+    var t = e.target.closest && e.target.closest(".feat,.step,.g-cats>*,.pv-row");
+    document.querySelectorAll(".tilt-on").forEach(function (n) { if (n !== t) { n.classList.remove("tilt-on"); n.style.transform = ""; } });
+    if (!t) return;
+    var r = t.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
+    t.classList.add("tilt-on");
+    t.style.transform = "perspective(700px) rotateX(" + (-y * 7).toFixed(2) + "deg) rotateY(" + (x * 9).toFixed(2) + "deg) translateY(-3px)";
+  });
+})();
