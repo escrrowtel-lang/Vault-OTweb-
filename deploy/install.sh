@@ -129,7 +129,7 @@ systemctl enable vault-store >/dev/null
 systemctl restart vault-store
 nginx -t
 systemctl enable --now nginx >/dev/null 2>&1 || true
-systemctl reload nginx
+systemctl restart nginx
 
 for _i in $(seq 1 60); do curl -fs http://127.0.0.1:8000/api/settings >/dev/null && break; sleep 2; done  # remote DB migrations can take ~40s
 if curl -fs http://127.0.0.1:8000/api/settings >/dev/null; then

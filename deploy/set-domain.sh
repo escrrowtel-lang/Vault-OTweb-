@@ -30,7 +30,7 @@ bash deploy/install.sh    # now switches on https + redirect
 systemctl enable --now certbot.timer >/dev/null 2>&1 || true
 cat > /etc/letsencrypt/renewal-hooks/deploy/vault-reload.sh <<'HOOK'
 #!/bin/sh
-systemctl reload nginx
+systemctl restart nginx
 HOOK
 chmod +x /etc/letsencrypt/renewal-hooks/deploy/vault-reload.sh
 echo
