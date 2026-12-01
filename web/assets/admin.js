@@ -82,8 +82,13 @@
   /* ---------- catalog ---------- */
   views.catalog = function (el) {
     return C.api("GET", "/api/admin/catalog").then(function (d) {
-      var cats = d.categories;
-      var h = '<div class="bar"><button class="btn btn-primary btn-sm" data-a="newcat">+ Category</button></div>';
+      var cats = d.categories, apps = d.apps || [];
+      var h = '<div class="bar"><button class="btn btn-primary btn-sm" data-a="newcat">+ Category</button> <button class="btn btn-primary btn-sm" data-a="newapp">+ App</button> <button class="btn btn-ghost btn-sm" data-a="seedapps">Add popular apps (logos included)</button></div>';
+      h += '<div class="card" style="margin-bottom:18px"><div class="orow"><h3>Apps</h3></div><p class="muted small">An app (Netflix, Spotify…) has ONE logo. Pick the app inside a product and that logo + name shows on the product everywhere, in categories too.</p>' +
+        (apps.length ? '<div class="grid g-cats" style="margin-top:12px">' + apps.map(function (a) {
+          return '<div class="card" style="padding:14px"><div class="mhead" style="margin:0">' + C.icon({ image: a.image, name: a.name, glyph: "mono" }, 44) + "<div><b>" + esc(a.name) + "</b>" + (a.active ? "" : ' <span class="badge b-out">hidden</span>') +
+            '<br><small class="muted">' + a.products + " product" + (a.products === 1 ? "" : "s") + '</small></div></div><div style="margin-top:10px"><button class="btn btn-ghost btn-sm" data-a="editapp" data-id="' + a.id + '">Edit</button> <button class="btn btn-ghost btn-sm" data-a="delapp" data-id="' + a.id + '">Delete</button></div></div>';
+        }).join("") + "</div>" : '<div class="empty">No apps yet. Press “Add popular apps” or “+ App”.</div>') + "</div>";
       cats.forEach(function (c) {
         h += '<div class="card" style="margin-bottom:18px"><div class="orow"><h3>' + esc(c.name) + (c.active ? "" : ' <span class="badge b-out">hidden</span>') + '</h3><div><button class="btn btn-ghost btn-sm" data-a="editcat" data-id="' + c.id + '">Edit</button> <button class="btn btn-ghost btn-sm" data-a="newprod" data-id="' + c.id + '">+ Product</button></div></div>';
         c.products.forEach(function (p) {
@@ -102,8 +107,10 @@
       var findProd = function (id) { for (var i = 0; i < cats.length; i++) for (var j = 0; j < cats[i].products.length; j++) if (cats[i].products[j].id === id) return cats[i].products[j]; };
       var findVar = function (id) { for (var i = 0; i < cats.length; i++) for (var j = 0; j < cats[i].products.length; j++) for (var k = 0; k < cats[i].products[j].variations.length; k++) if (cats[i].products[j].variations[k].id === id) return [cats[i].products[j].variations[k], cats[i].products[j]]; };
       var catF = [{ k: "name", label: "Name" }, { k: "image", label: "Category image (used for every product in it that has no own image)", type: "image" }, { k: "position", label: "Sort order (lowest first)", type: "number", def: 0 }, { k: "active", label: "Visible", type: "checkbox", def: 1 }];
+      var appF = [{ k: "name", label: "App name (e.g. Netflix)" }, { k: "image", label: "App logo (one image, shown on all its products)", type: "image" }, { k: "position", label: "Sort order (lowest first)", type: "number", def: 0 }, { k: "active", label: "Visible", type: "checkbox", def: 1 }];
       var prodF = [
         { k: "category_id", label: "Category", type: "select", options: cats.map(function (c) { return [c.id, c.name]; }) },
+        { k: "app_id", label: "App (optional: its logo and name will show on this product)", type: "select", options: [[0, "— no app —"]].concat(apps.map(function (a) { return [a.id, a.name]; })), def: 0 },
         { k: "name", label: "Product name" }, { k: "description", label: "Description (activation steps etc.)", type: "textarea", rows: 5 },
         { k: "mode", label: "Delivery mode", type: "select", options: [["auto", "AUTO (instant, from inventory)"], ["manual", "MANUAL (delivered by an admin)"]] },
         { k: "glyph", label: "Icon glyph", type: "select", options: C.glyphs.map(function (g) { return [g, g]; }) },
@@ -121,7 +128,11 @@
         var b = e.target.closest("[data-a]"); if (!b) return;
         var id = parseInt(b.dataset.id, 10), a = b.dataset.a;
         var save = function (path, extra) { return function (v) { for (var k in extra) v[k] = extra[k]; return P(path, v).then(function () { ok(); reload(); }); }; };
-        if (a === "newcat") C.formModal("New category", catF, {}, save("/api/admin/category", {}));
+        if (a === "newapp") C.formModal("New app", appF, {}, save("/api/admin/app", {}));
+        else if (a === "editapp") C.formModal("Edit app", appF, apps.filter(function (x) { return x.id === id; })[0], save("/api/admin/app", { id: id }));
+        else if (a === "delapp") { var ap = apps.filter(function (x) { return x.id === id; })[0]; if (confirm("Delete app " + ap.name + "? Its products stay, they just lose the app label.")) P("/api/admin/app/delete", { id: id }).then(function () { ok("Deleted"); reload(); }).catch(function (x) { C.toast(x.message, true); }); }
+        else if (a === "seedapps") { if (confirm("Add 60+ popular apps with logos? Apps you already have are kept.")) C.busy(b, function () { return P("/api/admin/apps/seed", {}).then(function (r) { ok(r.added + " apps added"); reload(); }); }).catch(function (x) { C.toast(x.message, true); }); }
+        else if (a === "newcat") C.formModal("New category", catF, {}, save("/api/admin/category", {}));
         else if (a === "editcat") C.formModal("Edit category", catF, cats.filter(function (c) { return c.id === id; })[0], save("/api/admin/category", { id: id }));
         else if (a === "newprod") C.formModal("New product", prodF, { category_id: id }, save("/api/admin/product", {}));
         else if (a === "editprod") C.formModal("Edit product", prodF, findProd(id), save("/api/admin/product", { id: id }));

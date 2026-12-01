@@ -685,3 +685,8 @@ input::placeholder,textarea::placeholder{color:var(--ink-3);opacity:1}
 @keyframes aurora{from{transform:translate3d(-4%,0,0) scale(1)}to{transform:translate3d(5%,6%,0) scale(1.12)}}
 @media(max-width:640px){.apps-row img{width:64px;height:64px;border-radius:17px}.apps-row{gap:10px}}
 @media(prefers-reduced-motion:reduce){.apps-row,.hero::after{animation:none}}
+
+/* apps: logo tile cards + sidebar rows */
+.appcard .tile{margin-bottom:14px}
+.crow .arow{display:flex;align-items:center;gap:8px}
+.crow .arow .tile{flex:none}

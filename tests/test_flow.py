@@ -235,6 +235,16 @@ class Http(unittest.TestCase):
         self.assertEqual(c("/api/admin/product", {"category_id": cid, "name": "Web P", "mode": "auto"})[0], 200)
         pid = self.call("GET", "/api/admin/catalog", opener=admin)[1]["categories"][-1]["products"][-1]["id"]
         self.assertEqual(c("/api/admin/variation", {"product_id": pid, "name": "1 Month", "price": "4.80", "max_qty": 2})[0], 200)
+        # apps: create, assign to the product, list publicly, bad id rejected, delete unlinks
+        self.assertEqual(c("/api/admin/app", {"name": "WebApp", "image": "javascript:x"})[0], 400)
+        self.assertEqual(c("/api/admin/app", {"name": "WebApp"})[0], 200)
+        aid = [a for a in self.call("GET", "/api/admin/catalog", opener=admin)[1]["apps"] if a["name"] == "WebApp"][0]["id"]
+        self.assertEqual(c("/api/admin/product", {"id": pid, "category_id": cid, "name": "Web P", "mode": "auto", "app_id": 99999})[0], 404)
+        self.assertEqual(c("/api/admin/product", {"id": pid, "category_id": cid, "name": "Web P", "mode": "auto", "app_id": aid})[0], 200)
+        pub = self.call("GET", "/api/catalog", opener=anon)[1]
+        self.assertIn(aid, [a["id"] for a in pub["apps"]])
+        self.assertEqual(c("/api/admin/app/delete", {"id": aid})[0], 200)
+        self.assertEqual(conn.execute("SELECT app_id FROM products WHERE id=?", (pid,)).fetchone()[0], 0)
         vid = self.call("GET", "/api/admin/catalog", opener=admin)[1]["categories"][-1]["products"][-1]["variations"][0]["id"]
         self.assertEqual(c("/api/admin/inventory", {"variation_id": vid, "text": "u1:p1\nu2:p2"})[1]["added"], 2)
         # catalog mein inventory content leak nahi
@@ -632,6 +642,38 @@ class VariantsAndCategoryImage(unittest.TestCase):
         conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock) VALUES(?,?,?,1,3,5)", (pid, "X", 100))
         cat = [c for c in store.public_catalog(conn) if c["id"] == cid]
         self.assertEqual(cat[0]["products"][0]["image"], "/uploads/c.png")
+
+
+class Apps(unittest.TestCase):
+    def test_app_logo_and_name_on_products_in_any_category(self):
+        aid = conn.execute("INSERT INTO apps(name,image) VALUES('Netflix','/uploads/nf.png')").lastrowid
+        ids = []
+        for cname in ("Streaming A", "Streaming B"):
+            cid = conn.execute("INSERT INTO categories(name,image) VALUES(?, '/uploads/cat.png')", (cname,)).lastrowid
+            pid = conn.execute("INSERT INTO products(category_id,name,mode,app_id,image) VALUES(?,?,?,?,?)",
+                               (cid, "NF " + cname, "manual", aid, "/uploads/own.png")).lastrowid
+            conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock) VALUES(?,?,?,1,3,5)", (pid, "X", 100))
+            ids.append(cid)
+        loose = conn.execute("INSERT INTO products(category_id,name,mode) VALUES(?,?,?)", (ids[0], "NoApp", "manual")).lastrowid
+        conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock) VALUES(?,?,?,1,3,5)", (loose, "X", 100))
+        cat = {c["id"]: c for c in store.public_catalog(conn)}
+        for cid in ids:
+            p = [x for x in cat[cid]["products"] if x["app_id"] == aid][0]
+            self.assertEqual((p["image"], p["app_name"]), ("/uploads/nf.png", "Netflix"))  # app logo wins over own/category image
+        np = [x for x in cat[ids[0]]["products"] if x["name"] == "NoApp"][0]
+        self.assertEqual((np["app_id"], np["app_name"], np["image"]), (0, "", "/uploads/cat.png"))
+        conn.execute("UPDATE apps SET active=0 WHERE id=?", (aid,))
+        p2 = [x for x in store.public_catalog(conn) if x["id"] == ids[0]][0]["products"]
+        self.assertTrue(all(x["app_id"] == 0 for x in p2))  # hidden app disappears from products
+        self.assertEqual([a["id"] for a in store.public_apps(conn)].count(aid), 0)
+
+    def test_seed_apps_adds_logos_once(self):
+        up = os.path.join(tmp, "seedup")
+        a1, _ = store.seed_apps(conn, up)
+        a2, _ = store.seed_apps(conn, up)
+        self.assertGreater(a1, 50)
+        self.assertEqual(a2, 0)
+        self.assertTrue(os.path.isfile(os.path.join(up, "app-netflix.png")))
 
 
 class GoogleLogin(unittest.TestCase):

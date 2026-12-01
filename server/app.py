@@ -82,7 +82,7 @@ def money(rows, keys):
 # ============================================================ PUBLIC / AUTH
 @route("GET", "/api/catalog", "pub")
 def api_catalog(r):
-    return {"categories": store.public_catalog(r.conn)}
+    return {"categories": store.public_catalog(r.conn), "apps": store.public_apps(r.conn)}
 
 
 @route("GET", "/api/settings", "pub")
@@ -354,7 +354,13 @@ def adm_catalog(r):
                 pd["variations"].append(vd)
             cd["products"].append(pd)
         out.append(cd)
-    return {"categories": out}
+    apps = [rowdict(a) for a in r.conn.execute("SELECT * FROM apps ORDER BY position,name,id").fetchall()]
+    counts = {}
+    for p in r.conn.execute("SELECT app_id FROM products WHERE app_id<>0").fetchall():
+        counts[p["app_id"]] = counts.get(p["app_id"], 0) + 1
+    for a in apps:
+        a["products"] = counts.get(a["id"], 0)
+    return {"categories": out, "apps": apps}
 
 
 def _b(v):
@@ -395,6 +401,37 @@ def adm_category(r):
     return {"ok": True}
 
 
+@route("POST", "/api/admin/app", "admin")
+def adm_app(r):
+    """Create or edit an app (brand). One logo here is shown on all of its products."""
+    (name,) = r.need("name")
+    b = r.body
+    if not str(name).strip():
+        raise ApiError(400, "Name is required")
+    vals = (str(name).strip()[:60], str(b.get("emoji", ""))[:8], _int(b.get("position")), _b(b.get("active", 1)), _image(b.get("image")))
+    if b.get("id"):
+        r.conn.execute("UPDATE apps SET name=?,emoji=?,position=?,active=?,image=? WHERE id=?", vals + (_int(b["id"]),))
+    else:
+        r.conn.execute("INSERT INTO apps(name,emoji,position,active,image) VALUES(?,?,?,?,?)", vals)
+    return {"ok": True}
+
+
+@route("POST", "/api/admin/app/delete", "admin")
+def adm_app_delete(r):
+    (aid,) = r.need("id")
+    r.conn.execute("UPDATE products SET app_id=0 WHERE app_id=?", (_int(aid),))
+    r.conn.execute("DELETE FROM apps WHERE id=?", (_int(aid),))
+    store.audit(r.conn, r.user["id"], "app_delete", str(_int(aid)))
+    return {"ok": True}
+
+
+@route("POST", "/api/admin/apps/seed", "admin")
+def adm_apps_seed(r):
+    added, updated = store.seed_apps(r.conn, db.UPLOAD_DIR)
+    store.audit(r.conn, r.user["id"], "apps_seed", "%d added" % added)
+    return {"ok": True, "added": added, "updated": updated}
+
+
 @route("POST", "/api/admin/product", "admin")
 def adm_product(r):
     cat, name = r.need("category_id", "name")
@@ -402,16 +439,19 @@ def adm_product(r):
     mode = b.get("mode", "auto")
     if mode not in ("auto", "manual"):
         raise ApiError(400, "Invalid mode")
+    app_id = _int(b.get("app_id"))
+    if app_id and not r.conn.execute("SELECT 1 FROM apps WHERE id=?", (app_id,)).fetchone():
+        raise ApiError(404, "App not found")
     vals = (_int(cat), str(name).strip()[:100], str(b.get("description", ""))[:4000], _image(b.get("image")),
             str(b.get("glyph", "star"))[:20], _color(b.get("color")), mode, _b(b.get("quick_drop")),
-            _int(b.get("position")), _b(b.get("active", 1)))
+            _int(b.get("position")), _b(b.get("active", 1)), app_id)
     if not r.conn.execute("SELECT 1 FROM categories WHERE id=?", (_int(cat),)).fetchone():
         raise ApiError(404, "Category not found")
     if b.get("id"):
-        r.conn.execute("UPDATE products SET category_id=?,name=?,description=?,image=?,glyph=?,color=?,mode=?,quick_drop=?,position=?,active=? WHERE id=?",
+        r.conn.execute("UPDATE products SET category_id=?,name=?,description=?,image=?,glyph=?,color=?,mode=?,quick_drop=?,position=?,active=?,app_id=? WHERE id=?",
                        vals + (_int(b["id"]),))
     else:
-        r.conn.execute("INSERT INTO products(category_id,name,description,image,glyph,color,mode,quick_drop,position,active) VALUES(?,?,?,?,?,?,?,?,?,?)", vals)
+        r.conn.execute("INSERT INTO products(category_id,name,description,image,glyph,color,mode,quick_drop,position,active,app_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)", vals)
     return {"ok": True}
 
 

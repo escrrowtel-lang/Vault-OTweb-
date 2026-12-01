@@ -57,6 +57,14 @@ CREATE TABLE IF NOT EXISTS categories(
   active INTEGER NOT NULL DEFAULT 1,
   image TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS apps(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  emoji TEXT NOT NULL DEFAULT '',
+  position INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  image TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS products(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   category_id INTEGER NOT NULL REFERENCES categories(id),
@@ -330,6 +338,7 @@ MIGRATIONS = [("suppliers", "kind", "TEXT NOT NULL DEFAULT 'generic'"), ("suppli
               ("suppliers", "markup", "TEXT NOT NULL DEFAULT '20'"), ("suppliers", "cents", "INTEGER NOT NULL DEFAULT 0"),
               ("suppliers", "auto_sync", "INTEGER NOT NULL DEFAULT 0"), ("supplier_items", "needs_email", "INTEGER NOT NULL DEFAULT 0"),
               ("categories", "image", "TEXT NOT NULL DEFAULT ''"),
+              ("products", "app_id", "INTEGER NOT NULL DEFAULT 0"),
               ("users", "google_sub", "TEXT NOT NULL DEFAULT ''")]
 
 

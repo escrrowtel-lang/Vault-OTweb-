@@ -3,7 +3,8 @@
   python3 server/manage.py create-admin you@example.com      (prompts for the password; it is not shown on screen)
   python3 server/manage.py set-password you@example.com
   python3 server/manage.py delete-user you@example.com       (account + uski orders/wallet/sessions hata deta hai)
-  python3 server/manage.py seed-apps [--show]                (50+ OTT/music/AI/VPN app categories + icons; hidden unless --show)
+  python3 server/manage.py seed-apps                         (60+ OTT/music/AI/VPN apps + logos into the Apps list)
+  python3 server/manage.py seed-apps --categories [--show]   (old way: one hidden category per app)
   python3 server/manage.py seed-demo                         (sirf layout dekhne ke liye DEMO products)
   python3 server/manage.py migrate-sqlite /path/store.db     (purana SQLite data -> Postgres/Supabase; DATABASE_URL set ho)
   python3 server/manage.py backup-json /path/backup.json     (poora backup, SQLite ya Postgres dono se)
@@ -142,6 +143,9 @@ def main():
             conn.execute("UPDATE users SET referred_by=NULL WHERE referred_by=?", (uid,))
             conn.execute("DELETE FROM users WHERE id=?", (uid,))
             print("User deleted:", sys.argv[2])
+        elif cmd == "seed-apps" and "--categories" not in sys.argv:
+            added, updated = store.seed_apps(conn, db.UPLOAD_DIR)
+            print("Apps added: %d, logos filled in on existing: %d. Assign products to an app in Admin > Catalog." % (added, updated))
         elif cmd == "seed-apps":
             import json, shutil
             root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web", "assets", "apps")

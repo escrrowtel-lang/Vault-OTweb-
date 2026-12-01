@@ -1,6 +1,7 @@
 """Business logic: wallet, orders, inventory, deposits, referral."""
 import hashlib
 import hmac
+import os
 import re
 import secrets
 import time
@@ -201,10 +202,17 @@ def _group(rows, key):
     return d
 
 
+def public_apps(conn):
+    """Active apps (brands). Each app has ONE logo that is shown on every product assigned to it."""
+    return [{"id": a["id"], "name": a["name"], "emoji": a["emoji"], "image": a["image"]}
+            for a in conn.execute("SELECT * FROM apps WHERE active=1 ORDER BY position,name,id").fetchall()]
+
+
 def public_catalog(conn):
     out = []
     needs = {r["variation_id"] for r in conn.execute("SELECT variation_id FROM supplier_items WHERE needs_email=1").fetchall()}
     inv = stock_map(conn)
+    apps = {a["id"]: a for a in conn.execute("SELECT * FROM apps WHERE active=1").fetchall()}
     prods_by_cat = _group(conn.execute("SELECT * FROM products WHERE active=1 ORDER BY position,id").fetchall(), "category_id")
     vars_by_prod = _group(conn.execute("SELECT * FROM variations WHERE active=1 ORDER BY position,price,id").fetchall(), "product_id")
     for c in conn.execute("SELECT * FROM categories WHERE active=1 ORDER BY position,id").fetchall():
@@ -217,11 +225,45 @@ def public_catalog(conn):
                            "min_qty": v["min_qty"], "max_qty": v["max_qty"],
                            "prebook": p["mode"] == "auto" and stock == 0, "needs_email": v["id"] in needs})
             if vs:
-                prods.append({"id": p["id"], "name": p["name"], "description": p["description"], "image": p["image"] or c["image"],
-                              "glyph": p["glyph"], "color": p["color"], "mode": p["mode"], "variations": vs})
+                app = apps.get(p["app_id"] or 0)
+                # the app's single logo wins over a product's own image, so every product of an app looks the same
+                image = (app["image"] if app and app["image"] else "") or p["image"] or c["image"]
+                prods.append({"id": p["id"], "name": p["name"], "description": p["description"], "image": image,
+                              "glyph": p["glyph"], "color": p["color"], "mode": p["mode"], "variations": vs,
+                              "app_id": app["id"] if app else 0, "app_name": app["name"] if app else ""})
         if prods:
             out.append({"id": c["id"], "name": c["name"], "emoji": c["emoji"], "image": c["image"], "products": prods})
     return out
+
+
+APPS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web", "assets", "apps")
+
+
+def seed_apps(conn, upload_dir):
+    """Add the ready-made app list (name + logo from web/assets/apps) to the Apps table. Existing apps are kept; a missing logo is filled in."""
+    import json, shutil
+    apps = json.load(open(os.path.join(APPS_DIR, "apps.json"), encoding="utf-8"))
+    os.makedirs(upload_dir, exist_ok=True)
+    have = {r["name"].lower(): r for r in conn.execute("SELECT id,name,image FROM apps").fetchall()}
+    pos = (conn.execute("SELECT COALESCE(MAX(position),0) AS p FROM apps").fetchone()["p"] or 0) + 1
+    added = updated = 0
+    for a in apps:
+        src = os.path.join(APPS_DIR, a["slug"] + ".png")
+        if not os.path.isfile(src):
+            continue
+        fn = "app-%s.png" % a["slug"]
+        shutil.copyfile(src, os.path.join(upload_dir, fn))
+        url = "/uploads/" + fn
+        row = have.get(a["name"].lower())
+        if row:
+            if not row["image"]:
+                conn.execute("UPDATE apps SET image=? WHERE id=?", (url, row["id"]))
+                updated += 1
+        else:
+            conn.execute("INSERT INTO apps(name,emoji,position,active,image) VALUES(?,?,?,?,?)", (a["name"], a.get("emoji", ""), pos, 1, url))
+            pos += 1
+            added += 1
+    return added, updated
 
 
 # ---------------------------------------------------------------- orders

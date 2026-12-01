@@ -1,7 +1,7 @@
 /* Home + Shop pages: catalog, product modal, checkout */
 (function () {
   var C = window.Core, $ = C.$, esc = C.esc, money = C.money;
-  var data = null;
+  var data = null, apps = [];
 
   function fromPrice(p) { return Math.min.apply(null, p.variations.map(function (v) { return v.price; })); }
   function state(p) {
@@ -37,7 +37,7 @@
     var media = p.image ? '<img src="' + esc(p.image) + '" alt="" loading="lazy">' : C.icon(p, 84);
     return '<button class="card pcard" data-p="' + p.id + '"><div class="pmedia' + (p.image ? " has-img" : "") + '"><span class="heart' + (isFav(p.id) ? " on" : "") + '" data-fav="' + p.id + '" role="button" tabindex="0" aria-label="Save to favourites" aria-pressed="' + isFav(p.id) + '">♥</span>' + media + "</div>" +
       '<div class="tags">' + tags(p) + "</div>" +
-      '<div class="pmeta"><span class="stock ' + st[0] + '"><i></i>' + st[1] + "</span><span>" + esc(cat.name) + "</span></div>" +
+      '<div class="pmeta"><span class="stock ' + st[0] + '"><i></i>' + st[1] + "</span><span>" + esc(p.app_name || cat.name) + "</span></div>" +
       '<div class="pname">' + esc(p.name) + "</div>" +
       '<div class="pdesc">' + esc((p.description || "").replace(/\s+/g, " ").slice(0, 140)) + "</div>" +
       '<div class="pfoot"><div class="pprice"><small>' + (p.variations.length > 1 ? "From" : "Your price") + "</small><b>" + money(fromPrice(p)) + '</b></div><span class="btn ' + (dead ? "btn-ghost" : "btn-primary") + ' btn-sm">' + (dead ? "View details" : st[1] === "Pre-order" ? "Pre-order" : "Buy now") + "</span></div></button>";
@@ -53,12 +53,27 @@
       if (data[i].products[j].id === pid) return [data[i].products[j], data[i]];
   }
 
+  /* apps that currently have at least one product: [{id,name,image,count,from}] */
+  function liveApps() {
+    var m = {};
+    data.forEach(function (c) { c.products.forEach(function (p) {
+      if (!p.app_id) return;
+      var o = m[p.app_id] || (m[p.app_id] = { n: 0, low: null });
+      o.n++; var f = fromPrice(p); if (o.low === null || f < o.low) o.low = f;
+    }); });
+    return apps.filter(function (a) { return m[a.id]; }).map(function (a) { return { id: a.id, name: a.name, emoji: a.emoji, image: a.image, count: m[a.id].n, from: m[a.id].low }; });
+  }
+  function appCard(a) {
+    return '<a class="card cat appcard" href="plans.html?app=' + a.id + '">' + C.icon({ image: a.image, name: a.name, glyph: "mono" }, 56) +
+      "<h3>" + esc(a.name) + "</h3><small>" + a.count + " product" + (a.count === 1 ? "" : "s") + '</small><div class="from">From ' + money(a.from) + "</div></a>";
+  }
+
   /* ---------- product modal + checkout ---------- */
   function openProduct(pid) {
     var f = find(pid); if (!f) return;
     var p = f[0], cat = f[1], sel = null, pct = 0;
     var vs = p.variations;
-    var m = C.modal('<div class="mhead">' + C.icon(p, 64) + '<div><div class="cat-name">' + esc(cat.name) + "</div><h3>" + esc(p.name) + "</h3></div></div>" +
+    var m = C.modal('<div class="mhead">' + C.icon(p, 64) + '<div><div class="cat-name">' + esc(p.app_name ? p.app_name + " · " + cat.name : cat.name) + "</div><h3>" + esc(p.name) + "</h3></div></div>" +
       (p.description ? '<div class="desc">' + esc(p.description) + "</div>" : "") +
       '<div class="vlist">' + vs.map(function (v) {
         var dead = v.stock === 0 && !v.prebook;
@@ -128,7 +143,7 @@
 
   /* ---------- pages ---------- */
   function load() {
-    return C.api("GET", "/api/catalog").then(function (d) { data = d.categories; return data; });
+    return C.api("GET", "/api/catalog").then(function (d) { data = d.categories; apps = d.apps || []; return data; });
   }
   document.addEventListener("click", function (e) {
     var b = e.target.closest("[data-p]");
@@ -140,6 +155,8 @@
     cats.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>';
     load().then(function (d) {
       cats.innerHTML = d.length ? d.map(catCard).join("") : '<div class="empty">The catalog is being prepared. Plans will appear here soon.</div>';
+      var ag = $("#apps");
+      if (ag) { var la = liveApps(); ag.innerHTML = la.map(appCard).join(""); var sec = ag.closest("section"); if (sec) sec.hidden = !la.length; }
       var dots = $("#dots");
       if (dots) dots.innerHTML = d.slice(0, 7).map(function (c) { return '<span class="chip">' + esc(c.name) + "</span>"; }).join("");
       var tabs = $("#pv-tabs");
@@ -176,7 +193,7 @@
   var list = $("#plans");
   if (list) {
     var ls = function (k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; };
-    var base = { cat: new URLSearchParams(location.search).get("cat") || "all", q: (new URLSearchParams(location.search).get("q") || "").toLowerCase(), sort: ls("vs_sort") || "featured", stock: false, instant: false, pre: false, fav: false, min: "", max: "", view: ls("vs_view") || "grid" };
+    var base = { cat: new URLSearchParams(location.search).get("cat") || "all", app: new URLSearchParams(location.search).get("app") || "all", q: (new URLSearchParams(location.search).get("q") || "").toLowerCase(), sort: ls("vs_sort") || "featured", stock: false, instant: false, pre: false, fav: false, min: "", max: "", view: ls("vs_view") || "grid" };
     var st = Object.assign({}, base);
     var qs = function (id) { return document.getElementById(id); };
     var sync = function () {
@@ -185,8 +202,9 @@
       document.querySelectorAll(".vtoggle button").forEach(function (b) { b.classList.toggle("on", b.dataset.v === st.view); });
       list.classList.toggle("as-list", st.view === "list");
     };
-    var pass = function (p, c, skipCat) {
+    var pass = function (p, c, skipCat, skipApp) {
       if (!skipCat && st.cat !== "all" && String(c.id) !== st.cat) return false;
+      if (!skipApp && st.app !== "all" && String(p.app_id) !== st.app) return false;
       var s = state(p)[1], lo = fromPrice(p);
       if (st.fav && !isFav(p.id)) return false;
       if (st.stock && s !== "In stock") return false;
@@ -194,11 +212,15 @@
       if (st.pre && s !== "Pre-order") return false;
       if (st.min !== "" && lo < parseFloat(st.min)) return false;
       if (st.max !== "" && lo > parseFloat(st.max)) return false;
-      return !st.q || (p.name + " " + c.name + " " + p.variations.map(function (v) { return v.name; }).join(" ")).toLowerCase().indexOf(st.q) > -1;
+      return !st.q || (p.name + " " + (p.app_name || "") + " " + c.name + " " + p.variations.map(function (v) { return v.name; }).join(" ")).toLowerCase().indexOf(st.q) > -1;
     };
     var render = function () {
       var counts = {}, total = 0;
       data.forEach(function (c) { counts[c.id] = c.products.filter(function (p) { return pass(p, c, true); }).length; total += counts[c.id]; });
+      var acount = {}; data.forEach(function (c) { c.products.forEach(function (p) { if (p.app_id && pass(p, c, false, true)) acount[p.app_id] = (acount[p.app_id] || 0) + 1; }); });
+      var la = liveApps(), arow = function (a) { return '<button class="crow' + (String(a.id) === st.app ? " on" : "") + '" data-a="' + a.id + '"><span class="arow">' + C.icon({ image: a.image, name: a.name, glyph: "mono" }, 22) + esc(a.name) + "</span><em>" + (acount[a.id] || 0) + "</em></button>"; };
+      var ag = qs("apps-list"); if (ag) { ag.innerHTML = la.length ? '<button class="crow' + (st.app === "all" ? " on" : "") + '" data-a="all"><span>All apps</span><em></em></button>' + la.map(arow).join("") : '<div class="muted small">No apps yet.</div>'; }
+      var ab = qs("app-tabs"); if (ab) { ab.hidden = !la.length; ab.innerHTML = la.length ? '<button class="tab' + (st.app === "all" ? " on" : "") + '" data-a="all">All apps</button>' + la.map(function (a) { return '<button class="tab' + (String(a.id) === st.app ? " on" : "") + '" data-a="' + a.id + '">' + esc(a.name) + "</button>"; }).join("") : ""; }
       var row = function (id, name, n) { return '<button class="crow' + (String(id) === st.cat ? " on" : "") + '" data-c="' + id + '"><span>' + esc(name) + "</span><em>" + n + "</em></button>"; };
       qs("cats-list").innerHTML = row("all", "All products", total) + data.map(function (c) { return row(c.id, c.name, counts[c.id]); }).join("");
       qs("tabs").innerHTML = '<button class="tab' + (st.cat === "all" ? " on" : "") + '" data-c="all">All</button>' + data.map(function (c) {
@@ -211,6 +233,7 @@
       else if (st.sort === "name") out.sort(function (x, y) { return x[0].name.localeCompare(y[0].name); });
       qs("count").textContent = out.length + (out.length === 1 ? " product" : " products");
       var ch = [];
+      if (st.app !== "all") { var an = la.filter(function (a) { return String(a.id) === st.app; })[0]; ch.push(["app", an ? an.name : "App"]); }
       if (st.q) ch.push(["q", "“" + st.q + "”"]); if (st.stock) ch.push(["stock", "In stock"]); if (st.instant) ch.push(["instant", "Instant"]);
       if (st.pre) ch.push(["pre", "Pre-order"]); if (st.fav) ch.push(["fav", "Saved"]); if (st.min !== "") ch.push(["min", "≥ $" + st.min]); if (st.max !== "") ch.push(["max", "≤ $" + st.max]);
       qs("achips").innerHTML = ch.map(function (x) { return '<button class="achip" data-x="' + x[0] + '">' + esc(x[1]) + " ×</button>"; }).join("");
@@ -224,18 +247,21 @@
     setInterval(function () { if (!document.querySelector(".overlay") && document.visibilityState === "visible") refresh().catch(function () {}); }, 30000);
     var pick = function (e) { var t = e.target.closest("[data-c]"); if (t) { st.cat = t.dataset.c; render(); } };
     qs("tabs").addEventListener("click", pick); qs("cats-list").addEventListener("click", pick);
+    var pickApp = function (e) { var t = e.target.closest("[data-a]"); if (t) { st.app = t.dataset.a; render(); } };
+    if (qs("apps-list")) qs("apps-list").addEventListener("click", pickApp);
+    if (qs("app-tabs")) qs("app-tabs").addEventListener("click", pickApp);
     qs("sort").addEventListener("change", function (e) { st.sort = e.target.value; ls("vs_sort", st.sort); render(); });
     qs("q").addEventListener("input", function (e) { st.q = e.target.value.trim().toLowerCase(); render(); });
     [["pmin", "min"], ["pmax", "max"]].forEach(function (x) { qs(x[0]).addEventListener("input", function (e) { st[x[1]] = e.target.value; render(); }); });
     [["f-stock", "stock"], ["f-instant", "instant"], ["f-pre", "pre"], ["f-fav", "fav"]].forEach(function (x) { qs(x[0]).addEventListener("change", function (e) { st[x[1]] = e.target.checked; render(); }); });
     document.querySelector(".vtoggle").addEventListener("click", function (e) { var b = e.target.closest("[data-v]"); if (b) { st.view = b.dataset.v; ls("vs_view", st.view); sync(); } });
     qs("ftoggle").addEventListener("click", function () { qs("filters").classList.toggle("open"); });
-    var reset = function () { var keep = { sort: st.sort, view: st.view }; st = Object.assign({}, base, keep, { cat: "all" }); render(); };
+    var reset = function () { var keep = { sort: st.sort, view: st.view }; st = Object.assign({}, base, keep, { cat: "all", app: "all" }); render(); };
     qs("reset").addEventListener("click", reset);
     window.addEventListener("vs-fav", function () { if (st.fav) render(); });
     document.addEventListener("click", function (e) {
       if (e.target.closest("[data-reset]")) reset();
-      var a = e.target.closest("[data-x]"); if (a) { var k = a.dataset.x; st[k] = (k === "stock" || k === "instant" || k === "pre" || k === "fav") ? false : ""; render(); }
+      var a = e.target.closest("[data-x]"); if (a) { var k = a.dataset.x; st[k] = (k === "stock" || k === "instant" || k === "pre" || k === "fav") ? false : (k === "app" ? "all" : ""); render(); }
     });
   }
 })();
