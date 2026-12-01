@@ -648,7 +648,17 @@ def adm_supplier(r):
     sid = _int(r.body.get("id")) or None
     sid = suppliers.save(r.conn, r.body, sid)
     store.audit(r.conn, r.user["id"], "supplier_save", "supplier #%s" % sid)  # key never logged
+    fulfil.kick_sync(sid)  # all of its products appear within a minute, no manual import
     return {"id": sid}
+
+
+@route("POST", "/api/admin/supplier/sync", "admin")
+def adm_supplier_sync(r):
+    sid = _int(r.need("id")[0])
+    if not r.conn.execute("SELECT 1 FROM suppliers WHERE id=?", (sid,)).fetchone():
+        raise ApiError(404, "Supplier not found")
+    fulfil.kick_sync(sid)
+    return {"ok": True}
 
 
 @route("POST", "/api/admin/supplier/delete", "admin")

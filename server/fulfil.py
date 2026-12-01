@@ -258,11 +258,31 @@ def run_once(conn):
 
 
 def sync_catalogs(conn):
-    for sup in conn.execute("SELECT * FROM suppliers WHERE active=1 AND auto_sync=1 AND catalog_path<>''").fetchall():
+    """Every enabled supplier with auto-sync on: import all its products and keep price/stock fresh. No manual import needed."""
+    for sup in conn.execute("SELECT * FROM suppliers WHERE active=1 AND auto_sync=1").fetchall():
         try:
-            suppliers.import_catalog(conn, sup, sup["catalog_path"], float(sup["markup"] or 0), bool(sup["cents"]), dry=False)
+            suppliers.sync(conn, sup)
         except Exception as e:
             print("supplier sync %s: %s" % (sup["name"], e), file=sys.stderr, flush=True)
+
+
+def kick_sync(sid):
+    """Sync one supplier right now in the background (after saving it), instead of waiting for the next 10-minute round."""
+    def run():
+        c = None
+        try:
+            c = connect()
+            sup = c.execute("SELECT * FROM suppliers WHERE id=? AND active=1", (sid,)).fetchone()
+            if sup:
+                suppliers.sync(c, sup)
+        except Exception as e:
+            print("supplier sync kick: %s" % e, file=sys.stderr, flush=True)
+        finally:
+            try:
+                c and c.close()
+            except Exception:
+                pass
+    threading.Thread(target=run, daemon=True, name="supsync").start()
 
 
 def _loop():

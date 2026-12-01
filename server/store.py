@@ -287,7 +287,8 @@ APPS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web",
 def seed_apps(conn, upload_dir):
     """Add the ready-made app list (name + logo from web/assets/apps) to the Apps table. Existing apps are kept; a missing logo is filled in."""
     import json, shutil
-    apps = json.load(open(os.path.join(APPS_DIR, "apps.json"), encoding="utf-8"))
+    with open(os.path.join(APPS_DIR, "apps.json"), encoding="utf-8") as f:
+        apps = json.load(f)
     os.makedirs(upload_dir, exist_ok=True)
     have = {r["name"].lower(): r for r in conn.execute("SELECT id,name,image FROM apps").fetchall()}
     pos = (conn.execute("SELECT COALESCE(MAX(position),0) AS p FROM apps").fetchone()["p"] or 0) + 1

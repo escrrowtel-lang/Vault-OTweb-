@@ -700,6 +700,25 @@ class Apps(unittest.TestCase):
         self.assertGreaterEqual(store.auto_assign_apps(conn), 1)
         self.assertEqual(app_of("aa-none"), late)
 
+    def test_supplier_sync_brings_all_products_without_manual_import(self):
+        import suppliers as sp
+        sid = conn.execute("INSERT INTO suppliers(name,base_url,api_key,kind,created_at,markup,catalog_path) VALUES('Auto','https://auto.example','k','generic',1,'10','')").lastrowid
+        body = {"products": [{"id": "au-%d" % i, "name": "Auto Item %d" % i, "price": "2.00", "stock": 4, "category": "Auto"} for i in range(5)]}
+        orig = sp.request
+        sp.request = lambda r_, path, timeout=10, limit=0: (200, "application/json", json.dumps(body)) if path == "/products" else (404, "text/plain", "")
+        self.addCleanup(lambda: setattr(sp, "request", orig))
+        row = conn.execute("SELECT * FROM suppliers WHERE id=?", (sid,)).fetchone()
+        out = sp.sync(conn, row)
+        self.assertEqual((out["created"], out["total"]), (5, 5))  # catalog path was found by itself
+        row = conn.execute("SELECT * FROM suppliers WHERE id=?", (sid,)).fetchone()
+        self.assertEqual(row["catalog_path"], "/products")
+        self.assertIn("5 products", row["sync_note"])
+        body["products"].append({"id": "au-new", "name": "Auto New", "price": "1.00", "stock": 1, "category": "Auto"})
+        self.assertEqual(sp.sync(conn, row)["created"], 1)  # a product added later at the supplier appears by itself
+        sp.request = lambda *a, **k: (500, "text/plain", "")
+        sp.sync(conn, row)
+        self.assertIn("Sync failed", conn.execute("SELECT sync_note FROM suppliers WHERE id=?", (sid,)).fetchone()[0])
+
     def test_seed_apps_adds_logos_once(self):
         up = os.path.join(tmp, "seedup")
         a1, _ = store.seed_apps(conn, up)

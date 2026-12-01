@@ -30,7 +30,7 @@ def mask(key):
 def public(row):
     return {"id": row["id"], "name": row["name"], "base_url": row["base_url"], "auth_mode": row["auth_mode"],
             "auth_header": row["auth_header"], "active": bool(row["active"]), "kind": row["kind"], "auto_sync": bool(row["auto_sync"]),
-            "catalog_path": row["catalog_path"], "markup": row["markup"], "rate": row["rate"], "key_hint": mask(row["api_key"]),
+            "catalog_path": row["catalog_path"], "markup": row["markup"], "rate": row["rate"], "sync_note": row["sync_note"], "synced_at": row["synced_at"], "key_hint": mask(row["api_key"]),
             "has_key": bool(row["api_key"])}
 
 
@@ -77,17 +77,24 @@ def save(conn, data, existing_id=None):
     elif kind == "buyer":
         raise ApiError(400, "Enter how many supplier-currency units equal 1 USD (for example 26000 for VND)")
     sync = 1 if data.get("auto_sync", 0) in (1, True, "1") else 0
+    markup = str(data.get("markup", "") if data.get("markup") is not None else "").strip()
+    if markup:
+        try:
+            if not 0 <= float(markup) <= 1000:
+                raise ValueError
+        except ValueError:
+            raise ApiError(400, "Markup must be between 0 and 1000 percent")
     with tx(conn):
         if existing_id:
             cur = conn.execute("SELECT * FROM suppliers WHERE id=?", (existing_id,)).fetchone()
             if not cur:
                 raise ApiError(404, "Supplier not found")
             key = key or cur["api_key"]  # blank = keep the saved key
-            conn.execute("UPDATE suppliers SET name=?,base_url=?,auth_mode=?,auth_header=?,api_key=?,active=?,kind=?,auto_sync=?,rate=? WHERE id=?",
-                         (name, base, mode, header, key, active, kind, sync, rate, existing_id))
+            conn.execute("UPDATE suppliers SET name=?,base_url=?,auth_mode=?,auth_header=?,api_key=?,active=?,kind=?,auto_sync=?,rate=?,markup=? WHERE id=?",
+                         (name, base, mode, header, key, active, kind, sync, rate, markup or cur["markup"], existing_id))
             return existing_id
-        return conn.execute("INSERT INTO suppliers(name,base_url,auth_mode,auth_header,api_key,active,created_at,kind,auto_sync,rate) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                            (name, base, mode, header, key, active, store.now(), kind, sync, rate)).lastrowid
+        return conn.execute("INSERT INTO suppliers(name,base_url,auth_mode,auth_header,api_key,active,created_at,kind,auto_sync,rate,markup) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                            (name, base, mode, header, key, active, store.now(), kind, sync, rate, markup or "20")).lastrowid
 
 
 def _join(base, path):
@@ -319,6 +326,27 @@ def _download_image(url):
     except OSError:
         return ""
     return "/uploads/" + name
+
+
+BUYER_CATALOG = "/api/v2/telegram-buyer/products"
+
+
+def sync(conn, row):
+    """Bring EVERY product of an enabled supplier into the store (new ones created, known ones refreshed) with no manual import.
+    The catalog path is found by itself the first time, then remembered. The result is saved as a note shown in the admin."""
+    try:
+        path = row["catalog_path"] or (BUYER_CATALOG if row["kind"] == "buyer" else "")
+        if not path:
+            found = discover(row)
+            if not found:
+                raise ApiError(400, "No product list found automatically. Open Import products once and enter the path from the supplier's docs.")
+            path = found[0]["path"]
+        out = import_catalog(conn, row, path, float(row["markup"] or 0), bool(row["cents"]), dry=False)
+        note = "%d products · %d new · %d updated" % (out["total"], out["created"], out["updated"])
+    except Exception as e:
+        out, note = None, "Sync failed: %s" % (getattr(e, "msg", None) or e)
+    conn.execute("UPDATE suppliers SET sync_note=?, synced_at=? WHERE id=?", (note[:300], store.now(), row["id"]))
+    return out
 
 
 def import_catalog(conn, row, path, markup_pct, cents_unit, dry=True):

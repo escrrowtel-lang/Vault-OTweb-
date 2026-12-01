@@ -203,15 +203,16 @@
           { k: "auth_mode", label: "Authentication", type: "select", options: [["header", "API key in a header"], ["bearer", "Authorization: Bearer key"]] },
           { k: "auth_header", label: "Header name (header mode)", def: "X-API-Key" },
           { k: "api_key", label: editing ? "API key (leave blank to keep the saved key)" : "API key", type: "password", help: "Stored on the server only. It is never shown again after saving." },
-          { k: "auto_sync", label: "Keep prices and stock in sync every 10 minutes", type: "checkbox", def: 1 },
+          { k: "markup", label: "Your markup % added to the supplier price", type: "number", step: "0.1", def: 20, help: "Applied to every product that comes in automatically." },
+          { k: "auto_sync", label: "Bring in ALL its products automatically and keep prices and stock fresh (every 10 minutes)", type: "checkbox", def: 1 },
           { k: "active", label: "Enabled", type: "checkbox", def: 1 }];
       };
       el.innerHTML = '<div class="bar"><button class="btn btn-primary btn-sm" id="ns">+ Add supplier</button></div>' +
-        (d.suppliers.length ? '<div class="tbl card"><table><tr><th>Name</th><th>Base URL</th><th>Key</th><th>Status</th><th></th></tr>' + d.suppliers.map(function (x) {
-          return "<tr><td>" + esc(x.name) + '</td><td class="mono wrapc">' + esc(x.base_url) + '</td><td class="mono">' + (x.has_key ? esc(x.key_hint) : '<span class="muted">none</span>') + '</td><td><span class="badge ' + (x.active ? "b-in" : "b-out") + '">' + (x.active ? "enabled" : "off") + '</span></td><td>' +
-            '<button class="btn btn-primary btn-sm" data-a="imp" data-id="' + x.id + '">Import products</button> <button class="btn btn-ghost btn-sm" data-a="bal" data-id="' + x.id + '">Balance</button> <button class="btn btn-ghost btn-sm" data-a="test" data-id="' + x.id + '">Test</button> <button class="btn btn-ghost btn-sm" data-a="edit" data-id="' + x.id + '">Edit</button> <button class="btn btn-ghost btn-sm" data-a="del" data-id="' + x.id + '">Delete</button></td></tr>';
+        (d.suppliers.length ? '<div class="tbl card"><table><tr><th>Name</th><th>Base URL</th><th>Key</th><th>Status</th><th>Products</th><th></th></tr>' + d.suppliers.map(function (x) {
+          return "<tr><td>" + esc(x.name) + '</td><td class="mono wrapc">' + esc(x.base_url) + '</td><td class="mono">' + (x.has_key ? esc(x.key_hint) : '<span class="muted">none</span>') + '</td><td><span class="badge ' + (x.active ? "b-in" : "b-out") + '">' + (x.active ? "enabled" : "off") + '</span></td><td class="small">' + (x.synced_at ? esc(x.sync_note) + '<br><span class="muted">' + dt(x.synced_at) + "</span>" : '<span class="muted">' + (x.active && x.auto_sync ? "syncing soon…" : "not synced") + "</span>") + '</td><td>' +
+            '<button class="btn btn-primary btn-sm" data-a="sync" data-id="' + x.id + '">Sync now</button> <button class="btn btn-ghost btn-sm" data-a="imp" data-id="' + x.id + '">Import (manual)</button> <button class="btn btn-ghost btn-sm" data-a="bal" data-id="' + x.id + '">Balance</button> <button class="btn btn-ghost btn-sm" data-a="test" data-id="' + x.id + '">Test</button> <button class="btn btn-ghost btn-sm" data-a="edit" data-id="' + x.id + '">Edit</button> <button class="btn btn-ghost btn-sm" data-a="del" data-id="' + x.id + '">Delete</button></td></tr>';
         }).join("") + "</table></div>" : '<div class="empty">No supplier connected yet.</div>') +
-        '<p class="muted small" style="margin-top:12px">Add the API key given by your supplier. Use Test to check the connection: it sends one read-only GET request (for example /balance) and shows the response. Keys are stored on the server and are never displayed again.</p>';
+        '<p class="muted small" style="margin-top:12px">Add the API key given by your supplier and save: every product it offers is brought in automatically (no manual import) and refreshed every 10 minutes. Use Test to check the connection: it sends one read-only GET request (for example /balance) and shows the response. Keys are stored on the server and are never displayed again.</p>';
       C.api("GET", "/api/admin/supplier-orders").then(function (so) {
         var h = '<h3 style="margin:22px 0 8px">Orders sent to suppliers</h3>' + (so.items.length ? '<div class="tbl card"><table><tr><th>Order</th><th>Item</th><th>Supplier</th><th>Status</th><th>Cost</th><th>Profit</th><th></th></tr>' + so.items.map(function (i) {
           return "<tr><td>#" + i.order_id + "</td><td>" + esc(i.product_name) + " · " + esc(i.plan_name) + "</td><td>" + esc(i.sname) + "</td><td>" + supChip(i) + "</td><td>" + money(i.cost) + "</td><td>" + money(i.total - i.cost) + "</td><td>" +
@@ -226,6 +227,7 @@
         var id = parseInt(b.dataset.id, 10), x = d.suppliers.filter(function (s) { return s.id === id; })[0];
         if (b.dataset.a === "edit") C.formModal("Edit supplier", F(true), x, function (v) { v.id = id; return P("/api/admin/supplier", v).then(function () { ok(); reload(); }); });
         else if (b.dataset.a === "del") { if (confirm("Delete " + x.name + " and its saved key?")) P("/api/admin/supplier/delete", { id: id }).then(function () { ok("Deleted"); reload(); }); }
+        else if (b.dataset.a === "sync") P("/api/admin/supplier/sync", { id: id }).then(function () { ok("Syncing… refresh in a minute"); setTimeout(reload, 8000); }).catch(function (e2) { C.toast(e2.message, true); });
         else if (b.dataset.a === "imp") importFlow(x);
         else if (b.dataset.a === "bal") P("/api/admin/supplier/balance", { id: id }).then(function (t) { C.toast("Supplier balance: $" + t.balance + (t.username ? " (" + t.username + ")" : "")); });
         else C.formModal("Test " + x.name, [{ k: "path", label: "Path to call (GET)", def: x.kind === "buyer" ? "/api/v2/telegram-buyer/products" : "/balance" }], { path: x.kind === "buyer" ? "/api/v2/telegram-buyer/products" : "/balance" }, function (v) {
