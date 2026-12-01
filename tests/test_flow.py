@@ -719,3 +719,80 @@ class FirebaseRegister(unittest.TestCase):
             urllib.request.urlopen = real
         self.assertIn("accounts:signInWithIdp?key=KEY", seen["url"])
         self.assertIn("providerId=google.com", seen["body"]["postBody"])
+
+
+class SupplierBuyerApi(unittest.TestCase):
+    """canboso-style "Buyer API": ?key= on GET, key in the JSON body + Idempotency-Key on POST, prices in VND."""
+    PRODUCTS = {"success": True, "products": [
+        {"id": "bp1", "name": "ChatGPT Plus", "productType": "account", "price": 90000, "availability": {"available": 60, "sold": 40},
+         "purchaseRequirements": {"customerEmail": False}},
+        {"id": "bp2", "name": "ChatGPT Business Slot", "productType": "slot", "price": 50000, "availability": {"available": 9},
+         "purchaseRequirements": {"customerEmail": True, "slotMonths": True}},
+        {"id": "bp3", "name": "Upgrade", "productType": "upgrade_account", "price": 70000, "availability": {"available": 5},
+         "purchaseRequirements": {"customerAccounts": True}}]}
+
+    def setUp(self):
+        import suppliers as sp, fulfil
+        self.sp, self.fulfil = sp, fulfil
+        self.seen = []
+        test = self
+        reply = {"status": 200, "body": {}}
+        self.reply = reply
+
+        class H(__import__("http.server").server.BaseHTTPRequestHandler):
+            def _go(self, body=None):
+                test.seen.append((self.command, self.path, dict(self.headers), body))
+                out = json.dumps(test.PRODUCTS if self.command == "GET" else reply["body"]).encode()
+                self.send_response(200 if self.command == "GET" else reply["status"])
+                self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(out)))
+                self.end_headers(); self.wfile.write(out)
+
+            def do_GET(self): self._go()
+
+            def do_POST(self): self._go(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+
+            def log_message(self, *a): pass
+
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.addCleanup(self.srv.shutdown)
+        orig = sp.check_url
+        sp.check_url = lambda u: u.rstrip("/")  # the real check blocks loopback addresses
+        self.addCleanup(lambda: setattr(sp, "check_url", orig))
+        self.sid = sp.save(conn, {"name": "Canboso", "base_url": "http://127.0.0.1:%d" % self.srv.server_port, "api_key": "tgb_secret", "kind": "buyer", "rate": "26000"})
+        self.row = conn.execute("SELECT * FROM suppliers WHERE id=?", (self.sid,)).fetchone()
+
+    def test_rate_required_and_catalog_import(self):
+        with self.assertRaises(ApiError):
+            self.sp.save(conn, {"name": "X", "base_url": "https://canboso.com", "api_key": "k", "kind": "buyer"})
+        out = self.sp.import_catalog(conn, self.row, "/api/v2/telegram-buyer/products", 20, False, dry=False)
+        self.assertEqual((out["created"], out["total"]), (1, 1))  # slot + upgrade products are skipped
+        m, path, hdr, _ = self.seen[0]
+        self.assertIn("key=tgb_secret", path)
+        self.assertNotIn("Authorization", hdr)
+        si = conn.execute("SELECT si.cost, v.price, v.stock FROM supplier_items si JOIN variations v ON v.id=si.variation_id WHERE si.supplier_id=?", (self.sid,)).fetchone()
+        self.assertEqual((si["cost"], si["price"], si["stock"]), (346, 415, 60))  # 90000 VND / 26000 = $3.46; +20% = $4.15
+
+    def test_purchase_delivers_and_refunds(self):
+        self.sp.import_catalog(conn, self.row, "/api/v2/telegram-buyer/products", 20, False, dry=False)
+        vid = conn.execute("SELECT variation_id FROM supplier_items WHERE supplier_id=?", (self.sid,)).fetchone()[0]
+        u = mk("buyer-api@example.com"); fund(u, "20")
+        self.reply["body"] = {"success": True, "order": {"orderCode": "OC1", "status": "completed"}, "payment": {"amount": 90000},
+                              "delivery": {"accounts": [{"user": "a@x.com", "password": "pw", "verifyEmail": "v@x.com"}]}}
+        oid = store.buy(conn, u, vid, 1, "")
+        so = conn.execute("SELECT id FROM supplier_orders WHERE order_id=?", (oid,)).fetchone()
+        self.fulfil.forward(conn, so["id"])
+        o = conn.execute("SELECT status,delivery_text FROM orders WHERE id=?", (oid,)).fetchone()
+        self.assertEqual(o["status"], "completed")
+        self.assertIn("a@x.com:pw", o["delivery_text"]); self.assertIn("v@x.com", o["delivery_text"])
+        post = [s for s in self.seen if s[0] == "POST"][-1]
+        self.assertEqual(post[3], {"product_id": "bp1", "quantity": 1, "key": "tgb_secret"})
+        self.assertEqual(post[2]["Idempotency-Key"], "vaultstore-order-%d" % oid)
+        self.assertEqual(conn.execute("SELECT cost,status FROM supplier_orders WHERE order_id=?", (oid,)).fetchone()["cost"], 346)
+        # supplier balance too low -> customer refunded automatically
+        self.reply.update(status=400, body={"success": False, "message": "Wallet balance is not enough"})
+        before = conn.execute("SELECT balance FROM users WHERE id=?", (u,)).fetchone()[0]
+        oid2 = store.buy(conn, u, vid, 1, "")
+        self.fulfil.forward(conn, conn.execute("SELECT id FROM supplier_orders WHERE order_id=?", (oid2,)).fetchone()["id"])
+        self.assertEqual(conn.execute("SELECT status FROM orders WHERE id=?", (oid2,)).fetchone()[0], "refunded")
+        self.assertEqual(conn.execute("SELECT balance FROM users WHERE id=?", (u,)).fetchone()[0], before)

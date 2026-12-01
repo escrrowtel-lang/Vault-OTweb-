@@ -690,6 +690,8 @@ def adm_supplier_balance(r):
     row = r.conn.execute("SELECT * FROM suppliers WHERE id=?", (_int(r.need("id")[0]),)).fetchone()
     if not row:
         raise ApiError(404, "Supplier not found")
+    if row["kind"] == "buyer":
+        raise ApiError(400, "This supplier type has no balance endpoint. Use Test with the products path to check the key.")
     status, _, text = suppliers.request(row, "/balance", timeout=10)
     try:
         j = json.loads(text)

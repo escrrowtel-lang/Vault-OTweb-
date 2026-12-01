@@ -10,6 +10,7 @@ Sirf Python 3 chahiye (koi pip package nahi). Database: SQLite (default) ya **Su
 - **Admin panel (`/admin.html`):** deposits approve/reject, orders deliver/refund, category/product/plan/inventory, users, coupons, settings
 - **Password reset:** admin panel se user ko reset link do (Users > Reset link), ya SMTP set ho to "Password bhool gaye?" se email jaata hai
 - **Activity log:** admin ke saare important actions (Activity tab), **roz auto backup** (`/var/backups/vault-store`, 14 din)
+- **Supplier "Buyer API" (canboso: `/api/v2/telegram-buyer`):** Admin > Supplier API > Add supplier > type *Buyer API*, base URL `https://canboso.com`, buyer key (`tgb_...`) aur *currency units per 1 USD* (VND ke liye jaise 26000). Import products se catalog aata hai (slot / account-upgrade products skip hote hain), order par `purchase` call hoti hai aur accounts customer ko mil jaate hain. Supplier balance kam ho to customer ko auto refund.
 - **Nahi bana (baad mein):** Binance Pay checkout, UPI auto-mail verification, email verify, HTTPS (domain chahiye)
 
 ## Local par chalao

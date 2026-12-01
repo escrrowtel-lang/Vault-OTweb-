@@ -323,7 +323,7 @@ def buy(conn, user_id, variation_id, qty, coupon_code="", email=""):
         if qty < v["min_qty"] or qty > v["max_qty"]:
             raise ApiError(400, "Choose a quantity between %d and %d" % (v["min_qty"], v["max_qty"]))
         si = conn.execute("SELECT si.supplier_id, si.external_id, si.needs_email, si.cost FROM supplier_items si "
-                          "JOIN suppliers s ON s.id=si.supplier_id WHERE si.variation_id=? AND s.active=1 AND s.kind='prodseller'",
+                          "JOIN suppliers s ON s.id=si.supplier_id WHERE si.variation_id=? AND s.active=1 AND s.kind IN ('prodseller','buyer')",
                           (variation_id,)).fetchone() if v["mode"] == "manual" else None
         emails = ""
         if si and si["needs_email"]:

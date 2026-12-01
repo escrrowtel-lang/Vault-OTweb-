@@ -196,8 +196,9 @@
     return C.api("GET", "/api/admin/suppliers").then(function (d) {
       var F = function (editing) {
         return [{ k: "name", label: "Supplier name" },
-          { k: "kind", label: "API type", type: "select", options: [["prodseller", "ProdSeller (full order forwarding)"], ["generic", "Other (catalog import only)"]], def: "prodseller" },
-          { k: "base_url", label: "API base URL", help: "ProdSeller: https://prodseller.com/v1 (do not add /balance here)" },
+          { k: "kind", label: "API type", type: "select", options: [["prodseller", "ProdSeller (full order forwarding)"], ["buyer", "Buyer API (canboso: key + product_id purchase)"], ["generic", "Other (catalog import only)"]], def: "prodseller" },
+          { k: "base_url", label: "API base URL", help: "ProdSeller: https://prodseller.com/v1 (do not add /balance here). Buyer API: https://canboso.com (no path)" },
+          { k: "rate", label: "Supplier currency units per 1 USD (needed for Buyer API, e.g. 26000 for VND)", type: "number", step: "any", help: "Prices from the supplier are divided by this to get USD. Leave empty if the supplier already prices in USD." },
           { k: "auth_mode", label: "Authentication", type: "select", options: [["header", "API key in a header"], ["bearer", "Authorization: Bearer key"]] },
           { k: "auth_header", label: "Header name (header mode)", def: "X-API-Key" },
           { k: "api_key", label: editing ? "API key (leave blank to keep the saved key)" : "API key", type: "password", help: "Stored on the server only. It is never shown again after saving." },
@@ -226,7 +227,7 @@
         else if (b.dataset.a === "del") { if (confirm("Delete " + x.name + " and its saved key?")) P("/api/admin/supplier/delete", { id: id }).then(function () { ok("Deleted"); reload(); }); }
         else if (b.dataset.a === "imp") importFlow(x);
         else if (b.dataset.a === "bal") P("/api/admin/supplier/balance", { id: id }).then(function (t) { C.toast("Supplier balance: $" + t.balance + (t.username ? " (" + t.username + ")" : "")); });
-        else C.formModal("Test " + x.name, [{ k: "path", label: "Path to call (GET)", def: "/balance" }], { path: "/balance" }, function (v) {
+        else C.formModal("Test " + x.name, [{ k: "path", label: "Path to call (GET)", def: x.kind === "buyer" ? "/api/v2/telegram-buyer/products" : "/balance" }], { path: x.kind === "buyer" ? "/api/v2/telegram-buyer/products" : "/balance" }, function (v) {
           return P("/api/admin/supplier/test", { id: id, path: v.path }).then(function (t) {
             C.modal("<h3>Response " + t.status + (t.ok ? " ✓" : "") + '</h3>' + (t.status === 404 ? '<div class="note">This path does not exist on the supplier. Use <b>Import products</b> to search for the catalog path automatically, or check the base URL (many suppliers use a prefix such as /api/reseller).</div>' : "") + '<p class="muted small">' + esc(t.content_type) + (t.keys ? " · keys: " + esc(Array.isArray(t.keys) ? t.keys.join(", ") : t.keys) : "") + '</p><pre class="deliv">' + esc(t.preview) + "</pre>", { wide: true });
           });
@@ -251,7 +252,7 @@
       var b = this;
       C.busy(b, function () {
         return P("/api/admin/supplier/discover", { id: sup.id }).then(function (d) {
-          if (!d.found.length) { $("#fd", m.el).innerHTML = '<div class="note">No catalog found automatically. Enter the products path from your supplier\'s documentation below.</div>'; show("/products"); return; }
+          if (!d.found.length) { $("#fd", m.el).innerHTML = '<div class="note">No catalog found automatically. Enter the products path from your supplier\'s documentation below.</div>'; show(sup.kind === "buyer" ? "/api/v2/telegram-buyer/products" : "/products"); return; }
           $("#fd", m.el).innerHTML = '<p>Found: ' + d.found.map(function (x) { return '<button type="button" class="btn btn-ghost btn-sm" data-path="' + esc(x.path) + '">' + esc(x.path) + " (" + x.count + " products)</button>"; }).join(" ") + "</p>";
           show(d.found[0].path);
           $("#fd", m.el).onclick = function (e) { var p = e.target.closest("[data-path]"); if (p) show(p.dataset.path); };

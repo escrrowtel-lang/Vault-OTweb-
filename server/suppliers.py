@@ -30,7 +30,7 @@ def mask(key):
 def public(row):
     return {"id": row["id"], "name": row["name"], "base_url": row["base_url"], "auth_mode": row["auth_mode"],
             "auth_header": row["auth_header"], "active": bool(row["active"]), "kind": row["kind"], "auto_sync": bool(row["auto_sync"]),
-            "catalog_path": row["catalog_path"], "markup": row["markup"], "key_hint": mask(row["api_key"]),
+            "catalog_path": row["catalog_path"], "markup": row["markup"], "rate": row["rate"], "key_hint": mask(row["api_key"]),
             "has_key": bool(row["api_key"])}
 
 
@@ -65,8 +65,17 @@ def save(conn, data, existing_id=None):
         raise ApiError(400, "Invalid API key")
     active = 1 if data.get("active", 1) in (1, True, "1") else 0
     kind = data.get("kind", "generic")
-    if kind not in ("generic", "prodseller"):
+    if kind not in ("generic", "prodseller", "buyer"):
         raise ApiError(400, "Invalid API type")
+    rate = str(data.get("rate", "") or "").strip()
+    if rate:
+        try:
+            if Decimal(rate) <= 0 or Decimal(rate) > 10_000_000:
+                raise InvalidOperation
+        except InvalidOperation:
+            raise ApiError(400, "Supplier currency rate must be a positive number (for example 26000)")
+    elif kind == "buyer":
+        raise ApiError(400, "Enter how many supplier-currency units equal 1 USD (for example 26000 for VND)")
     sync = 1 if data.get("auto_sync", 0) in (1, True, "1") else 0
     with tx(conn):
         if existing_id:
@@ -74,11 +83,11 @@ def save(conn, data, existing_id=None):
             if not cur:
                 raise ApiError(404, "Supplier not found")
             key = key or cur["api_key"]  # blank = keep the saved key
-            conn.execute("UPDATE suppliers SET name=?,base_url=?,auth_mode=?,auth_header=?,api_key=?,active=?,kind=?,auto_sync=? WHERE id=?",
-                         (name, base, mode, header, key, active, kind, sync, existing_id))
+            conn.execute("UPDATE suppliers SET name=?,base_url=?,auth_mode=?,auth_header=?,api_key=?,active=?,kind=?,auto_sync=?,rate=? WHERE id=?",
+                         (name, base, mode, header, key, active, kind, sync, rate, existing_id))
             return existing_id
-        return conn.execute("INSERT INTO suppliers(name,base_url,auth_mode,auth_header,api_key,active,created_at,kind,auto_sync) VALUES(?,?,?,?,?,?,?,?,?)",
-                            (name, base, mode, header, key, active, store.now(), kind, sync)).lastrowid
+        return conn.execute("INSERT INTO suppliers(name,base_url,auth_mode,auth_header,api_key,active,created_at,kind,auto_sync,rate) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                            (name, base, mode, header, key, active, store.now(), kind, sync, rate)).lastrowid
 
 
 def _join(base, path):
@@ -93,12 +102,18 @@ def request(row, path, timeout=10, limit=200_000, method="GET", body=None, extra
     """Call base_url + path using the stored key. Returns (status, content_type, text)."""
     if not str(path).startswith("/") or "\n" in path or "\r" in path or " " in path:
         raise ApiError(400, "Path must start with / (for example /balance)")
+    buyer = row["kind"] == "buyer"
+    if buyer and row["api_key"]:  # "Buyer API": the key travels as ?key= on GET and as "key" in the JSON body on POST
+        if body is None:
+            path += ("&" if "?" in path else "?") + "key=" + urllib.parse.quote(row["api_key"], safe="")
+        else:
+            body = dict(body, key=row["api_key"])
     url = _join(check_url(row["base_url"]), path)
     headers = {"Accept": "application/json", "User-Agent": "VaultStore/1"}
     if body is not None:
         headers["Content-Type"] = "application/json"
     headers.update(extra or {})
-    if row["api_key"]:
+    if row["api_key"] and not buyer:
         if row["auth_mode"] == "bearer":
             headers["Authorization"] = "Bearer " + row["api_key"]
         else:
@@ -134,7 +149,7 @@ def test(row, path):
 
 
 # ------------------------------------------------------------------ catalog discovery + import
-CANDIDATES = ["/products", "/v1/products", "/api/products", "/api/v1/products", "/catalog", "/v1/catalog", "/api/catalog",
+CANDIDATES = ["/api/v2/telegram-buyer/products", "/products", "/v1/products", "/api/products", "/api/v1/products", "/catalog", "/v1/catalog", "/api/catalog",
               "/api/reseller/products", "/api/reseller/v1/products", "/api/reseller/catalog", "/products/list", "/shop/products",
               "/categories", "/v1/categories"]
 LIST_KEYS = ("products", "data", "items", "results", "result", "catalog", "categories", "list", "plans")
@@ -221,7 +236,14 @@ def describe(j, limit=700):
     return json.dumps(shape(j), ensure_ascii=False)[:limit]
 
 
-def normalize(j, cents_unit=False):
+def _buyer_unsupported(it):
+    """Slot / account-upgrade products need extra customer input (months, accounts) that the store checkout does not collect, so they are skipped."""
+    req = it.get("purchaseRequirements") if isinstance(it.get("purchaseRequirements"), dict) else {}
+    ptype = str(it.get("productType") or "").lower()
+    return bool(ptype.startswith("slot") or ptype == "upgrade_account" or req.get("customerEmail") or req.get("customerAccounts") or req.get("slotMonths"))
+
+
+def normalize(j, cents_unit=False, rate=None, buyer=False):
     items = []
     flat = [pair for c0, it0 in extract(j) for pair in _expand(c0, it0)]
     for cat, it in flat:
@@ -231,10 +253,15 @@ def normalize(j, cents_unit=False):
         ext = _get(it, ["id", "_id", "productId", "product_id", "sku", "uuid", "slug", "code"])
         if price is None or not name or ext is None:
             continue
+        if buyer and _buyer_unsupported(it):
+            continue
+        if rate:  # supplier currency (e.g. VND) -> USD cents
+            price = int((Decimal(price) / Decimal(str(rate))).to_integral_value(ROUND_HALF_UP))
         c = _get(it, ["category", "categoryName", "category_name", "type", "group"])
         if isinstance(c, dict):
             c = _get(c, ["name", "title"])
-        stock = _get(it, ["stock", "quantity", "qty", "available", "inStock", "in_stock"])
+        av = it.get("availability") if isinstance(it.get("availability"), dict) else None
+        stock = av.get("available") if av else _get(it, ["stock", "quantity", "qty", "available", "inStock", "in_stock"])
         if stock is None and "stock" in {str(k).lower() for k in it}:
             stock = _get(it, ["inStock", "in_stock"])  # stock: null (custom delivery) + inStock flag
         note = ""
@@ -266,7 +293,7 @@ def discover(row):
             continue
         if j is None:
             continue
-        n = len(normalize(j))
+        n = len(normalize(j, False, row["rate"] or None, row["kind"] == "buyer"))
         if n:
             found.append({"path": path, "count": n})
     return found
@@ -299,7 +326,7 @@ def import_catalog(conn, row, path, markup_pct, cents_unit, dry=True):
     if status != 200:
         raise ApiError(400, "Supplier returned HTTP %d for %s" % (status, path))
     try:
-        items = normalize(json.loads(body), cents_unit)
+        items = normalize(json.loads(body), cents_unit, row["rate"] or None, row["kind"] == "buyer")
     except ValueError:
         raise ApiError(400, "The supplier did not return JSON")
     if not items:
@@ -329,7 +356,7 @@ def import_catalog(conn, row, path, markup_pct, cents_unit, dry=True):
             pid = conn.execute("INSERT INTO products(category_id,name,description,mode,glyph,color) VALUES(?,?,?,?,?,?)",
                                (cid, it["name"], it["description"], "manual", "mono", "#0ea5e9")).lastrowid
             vid = conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock) VALUES(?,?,?,?,?,?)",
-                               (pid, "Standard", it["price"], 1, 10 if row["kind"] == "prodseller" else 1, it["stock"])).lastrowid
+                               (pid, "Standard", it["price"], 1, 10 if row["kind"] in ("prodseller", "buyer") else 1, it["stock"])).lastrowid
             conn.execute("INSERT INTO supplier_items(supplier_id,external_id,product_id,variation_id,cost,needs_email) VALUES(?,?,?,?,?,?)",
                          (row["id"], it["ext"], pid, vid, it["cost"], 1 if it["needs_email"] else 0))
             created += 1

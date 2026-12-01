@@ -339,6 +339,7 @@ MIGRATIONS = [("suppliers", "kind", "TEXT NOT NULL DEFAULT 'generic'"), ("suppli
               ("suppliers", "auto_sync", "INTEGER NOT NULL DEFAULT 0"), ("supplier_items", "needs_email", "INTEGER NOT NULL DEFAULT 0"),
               ("categories", "image", "TEXT NOT NULL DEFAULT ''"),
               ("products", "app_id", "INTEGER NOT NULL DEFAULT 0"),
+              ("suppliers", "rate", "TEXT NOT NULL DEFAULT ''"),
               ("users", "google_sub", "TEXT NOT NULL DEFAULT ''")]
 
 
