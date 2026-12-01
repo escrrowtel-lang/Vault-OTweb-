@@ -657,6 +657,7 @@ def adm_supplier_sync(r):
     sid = _int(r.need("id")[0])
     if not r.conn.execute("SELECT 1 FROM suppliers WHERE id=?", (sid,)).fetchone():
         raise ApiError(404, "Supplier not found")
+    r.conn.execute("UPDATE suppliers SET sync_note='' WHERE id=? AND sync_note LIKE ?", (sid, suppliers.KEY_REJECTED + "%"))
     fulfil.kick_sync(sid)
     return {"ok": True}
 

@@ -718,6 +718,20 @@ class Apps(unittest.TestCase):
         sp.request = lambda *a, **k: (500, "text/plain", "")
         sp.sync(conn, row)
         self.assertIn("Sync failed", conn.execute("SELECT sync_note FROM suppliers WHERE id=?", (sid,)).fetchone()[0])
+        # a rejected key pauses auto-sync instead of hammering the supplier every 10 minutes
+        calls = []
+        sp.request = lambda *a, **k: (calls.append(1), (401, "text/plain", ""))[1]
+        sp.sync(conn, row)
+        self.assertTrue(conn.execute("SELECT sync_note FROM suppliers WHERE id=?", (sid,)).fetchone()[0].startswith(sp.KEY_REJECTED))
+        import fulfil
+        n = len(calls)
+        fulfil.sync_catalogs(conn)
+        self.assertEqual(len(calls), n)
+        orig_cu = sp.check_url
+        sp.check_url = lambda u: u
+        self.addCleanup(lambda: setattr(sp, "check_url", orig_cu))
+        sp.save(conn, {"name": "Auto", "base_url": "https://auto.example", "api_key": "newkey", "kind": "generic", "auto_sync": 1}, sid)  # new key -> unpaused
+        self.assertEqual(conn.execute("SELECT sync_note FROM suppliers WHERE id=?", (sid,)).fetchone()[0], "")
 
     def test_seed_apps_adds_logos_once(self):
         up = os.path.join(tmp, "seedup")

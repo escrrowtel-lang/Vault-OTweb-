@@ -90,7 +90,7 @@ def save(conn, data, existing_id=None):
             if not cur:
                 raise ApiError(404, "Supplier not found")
             key = key or cur["api_key"]  # blank = keep the saved key
-            conn.execute("UPDATE suppliers SET name=?,base_url=?,auth_mode=?,auth_header=?,api_key=?,active=?,kind=?,auto_sync=?,rate=?,markup=? WHERE id=?",
+            conn.execute("UPDATE suppliers SET name=?,base_url=?,auth_mode=?,auth_header=?,api_key=?,active=?,kind=?,auto_sync=?,rate=?,markup=?,sync_note='',synced_at=0 WHERE id=?",
                          (name, base, mode, header, key, active, kind, sync, rate, markup or cur["markup"], existing_id))
             return existing_id
         return conn.execute("INSERT INTO suppliers(name,base_url,auth_mode,auth_header,api_key,active,created_at,kind,auto_sync,rate,markup) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
@@ -329,6 +329,7 @@ def _download_image(url):
 
 
 BUYER_CATALOG = "/api/v2/telegram-buyer/products"
+KEY_REJECTED = "Key rejected by the supplier"
 
 
 def sync(conn, row):
@@ -344,7 +345,10 @@ def sync(conn, row):
         out = import_catalog(conn, row, path, float(row["markup"] or 0), bool(row["cents"]), dry=False)
         note = "%d products · %d new · %d updated" % (out["total"], out["created"], out["updated"])
     except Exception as e:
-        out, note = None, "Sync failed: %s" % (getattr(e, "msg", None) or e)
+        msg = str(getattr(e, "msg", None) or e)
+        out, note = None, "Sync failed: %s" % msg
+        if "HTTP 401" in msg or "HTTP 403" in msg:  # a wrong key must not be retried every 10 minutes (suppliers penalise repeated bad keys)
+            note = KEY_REJECTED + ". Edit the supplier, paste the correct key and save. Auto-sync is paused until then."
     conn.execute("UPDATE suppliers SET sync_note=?, synced_at=? WHERE id=?", (note[:300], store.now(), row["id"]))
     return out
 

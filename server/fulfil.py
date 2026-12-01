@@ -260,6 +260,8 @@ def run_once(conn):
 def sync_catalogs(conn):
     """Every enabled supplier with auto-sync on: import all its products and keep price/stock fresh. No manual import needed."""
     for sup in conn.execute("SELECT * FROM suppliers WHERE active=1 AND auto_sync=1").fetchall():
+        if str(sup["sync_note"]).startswith(suppliers.KEY_REJECTED):
+            continue  # paused until the admin saves a new key (or presses Sync now)
         try:
             suppliers.sync(conn, sup)
         except Exception as e:
