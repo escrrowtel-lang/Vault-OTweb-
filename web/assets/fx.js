@@ -145,22 +145,10 @@
   setTimeout(end, 4600);
 })();
 
-/* home extras: app tile rows, hero parallax, 3D tilt, cursor glow */
+/* home extras: hero parallax, 3D tilt, cursor glow */
 (function () {
   var fine = window.matchMedia && matchMedia("(hover:hover) and (pointer:fine)").matches;
   var reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  var A = document.getElementById("appsA"), B = document.getElementById("appsB");
-  if (A && B) {
-    fetch("assets/apps/apps.json").then(function (r) { return r.json(); }).then(function (list) {
-      var pick = list.filter(function (a) { return /Streaming|Music|AI Tools|Design|VPN|Gaming|Learning/.test(a.group); });
-      function row(el, items) {
-        var h = items.map(function (a) { return '<img src="assets/apps/' + a.slug + '.png" alt="" width="84" height="84" loading="lazy">'; }).join("");
-        el.innerHTML = h + h; /* doubled for a seamless loop */
-      }
-      var half = Math.ceil(pick.length / 2);
-      row(A, pick.slice(0, half)); row(B, pick.slice(half));
-    }).catch(function () { var s = A.closest("section"); if (s) s.hidden = true; });
-  }
   if (reduce) return;
   var art = document.querySelector(".hero-art");
   if (art) window.addEventListener("scroll", function () {
