@@ -138,7 +138,17 @@ def request(row, path, timeout=10, limit=200_000, method="GET", body=None, extra
     data = json.dumps(body).encode() if body is not None else None
     try:
         with opener.open(urllib.request.Request(url, data=data, headers=headers, method=method), timeout=timeout) as r:
-            return r.status, r.headers.get("Content-Type", ""), r.read(limit).decode("utf-8", "replace")
+            buf, deadline = [], time.time() + max(timeout * 2, 20)  # the socket timeout is per read, so a trickling reply needs its own total limit
+            got = 0
+            while got < limit:
+                chunk = r.read(min(65536, limit - got))
+                if not chunk:
+                    break
+                buf.append(chunk)
+                got += len(chunk)
+                if time.time() > deadline:
+                    raise ApiError(504, "The supplier answered too slowly (%d KB received)" % (got // 1024))
+            return r.status, r.headers.get("Content-Type", ""), b"".join(buf).decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         return e.code, e.headers.get("Content-Type", ""), e.read(20_000).decode("utf-8", "replace")
     except (urllib.error.URLError, OSError) as e:
@@ -362,9 +372,13 @@ def import_catalog(conn, row, path, markup_pct, cents_unit, dry=True):
     if status != 200:
         raise ApiError(400, "Supplier returned HTTP %d for %s" % (status, path))
     try:
-        items = normalize(json.loads(body), cents_unit, row["rate"] or None, row["kind"] == "buyer")
+        j = json.loads(body)
     except ValueError:
         raise ApiError(400, "The supplier did not return JSON")
+    rate = row["rate"] or None
+    if row["kind"] == "buyer" and isinstance(j, dict) and str(j.get("walletCurrency", "")).upper() in ("USD", "USDT"):
+        rate = None  # prices are already in dollars: a VND rate would turn them into ~0
+    items = normalize(j, cents_unit, rate, row["kind"] == "buyer")
     if not items:
         try:
             shape = describe(json.loads(body))
@@ -372,6 +386,8 @@ def import_catalog(conn, row, path, markup_pct, cents_unit, dry=True):
             shape = ""
         raise ApiError(400, "No products recognised in this response. Structure received: %s" % shape)
     k = Decimal(1) + Decimal(str(markup_pct)) / 100
+    if not dry:
+        conn.execute("UPDATE suppliers SET sync_note=? WHERE id=?", ("Importing %d products…" % len(items), row["id"]))
     for it in items:
         it["price"] = int((Decimal(it["cost"]) * k).to_integral_value(ROUND_HALF_UP))
     if dry:
