@@ -137,7 +137,11 @@
         else if (a === "editapp") C.formModal("Edit app", appF, apps.filter(function (x) { return x.id === id; })[0], save("/api/admin/app", { id: id }));
         else if (a === "delapp") { var ap = apps.filter(function (x) { return x.id === id; })[0]; if (confirm("Delete app " + ap.name + "? Its products stay, they just lose the app label.")) P("/api/admin/app/delete", { id: id }).then(function () { ok("Deleted"); reload(); }).catch(function (x) { C.toast(x.message, true); }); }
         else if (a === "seedapps") { if (confirm("Add 60+ popular apps with logos? Apps you already have are kept.")) C.busy(b, function () { return P("/api/admin/apps/seed", {}).then(function (r) { ok(r.added + " apps added, " + r.assigned + " products placed in apps"); reload(); }); }).catch(function (x) { C.toast(x.message, true); }); }
-        else if (a === "autoapps") C.busy(b, function () { return P("/api/admin/apps/auto-assign", {}).then(function (r) { ok(r.assigned + " products placed in their apps"); reload(); }); });
+        else if (a === "autoapps") C.busy(b, function () { return P("/api/admin/apps/auto-assign", {}).then(function (r) {
+          ok(r.assigned + " newly placed · " + r.in_apps + " products are in apps");
+          if (r.without_app) C.modal("<h3>" + r.without_app + " products have no app yet</h3><p class=\"muted small\">" + r.assigned + " were just placed and " + r.in_apps + " are already inside an app. These names do not mention any app you have. Add an app with that name (+ App) and press this button again, or pick the app inside the product.</p><ul style=\"max-height:46vh;overflow:auto;padding-left:18px\">" + r.examples.map(function (n) { return "<li>" + esc(n) + "</li>"; }).join("") + (r.without_app > r.examples.length ? "<li>…</li>" : "") + "</ul>");
+          else reload();
+        }); });
         else if (a === "newcat") C.formModal("New category", catF, {}, save("/api/admin/category", {}));
         else if (a === "editcat") C.formModal("Edit category", catF, cats.filter(function (c) { return c.id === id; })[0], save("/api/admin/category", { id: id }));
         else if (a === "newprod") C.formModal("New product", prodF, { category_id: id }, save("/api/admin/product", {}));

@@ -437,7 +437,9 @@ def adm_apps_seed(r):
 def adm_apps_assign(r):
     n = store.auto_assign_apps(r.conn)
     store.audit(r.conn, r.user["id"], "apps_auto_assign", "%d products" % n)
-    return {"ok": True, "assigned": n}
+    left = [x["name"] for x in r.conn.execute("SELECT name FROM products WHERE app_id=0 ORDER BY id").fetchall()]
+    total_in_apps = r.conn.execute("SELECT COUNT(*) FROM products WHERE app_id<>0").fetchone()[0]
+    return {"ok": True, "assigned": n, "in_apps": total_in_apps, "without_app": len(left), "examples": left[:40]}
 
 
 @route("POST", "/api/admin/product", "admin")
