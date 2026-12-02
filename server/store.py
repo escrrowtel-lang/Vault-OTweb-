@@ -202,6 +202,16 @@ def _group(rows, key):
     return d
 
 
+# Shop pages that are the same for everybody are kept in memory for a short time, so visitors get them instantly without touching the database
+# (it is rebuilt from the database by itself: nothing is lost on restart). Anything that changes data calls clear_public_cache().
+PUBLIC_CACHE = {}
+PUBLIC_TTL = 30
+
+
+def clear_public_cache():
+    PUBLIC_CACHE.clear()
+
+
 def public_apps(conn):
     """Active apps (brands). Each app has ONE logo that is shown on every product assigned to it."""
     return [{"id": a["id"], "name": a["name"], "emoji": a["emoji"], "image": a["image"]}

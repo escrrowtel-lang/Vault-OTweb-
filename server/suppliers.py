@@ -364,6 +364,7 @@ def sync(conn, row):
         if "HTTP 401" in msg or "HTTP 403" in msg:  # a wrong key must not be retried every 10 minutes (suppliers penalise repeated bad keys)
             note = KEY_REJECTED + ". Edit the supplier, paste the correct key and save. Auto-sync is paused until then."
     conn.execute("UPDATE suppliers SET sync_note=?, synced_at=? WHERE id=?", (note[:300], store.now(), row["id"]))
+    store.clear_public_cache()
     return out
 
 

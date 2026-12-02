@@ -932,6 +932,9 @@ class Handler(BaseHTTPRequestHandler):
                     raise ApiError(400, "Invalid JSON")
                 if not isinstance(body, dict):
                     raise ApiError(400, "A JSON object is required")
+            hit = store.PUBLIC_CACHE.get(path) if method == "GET" and level == "pub" and not params else None
+            if hit and time.time() - hit[0] < store.PUBLIC_TTL:
+                return self.send_json(200, hit[1])  # no database connection needed at all
             conn = connect()
             user = store.user_by_token(conn, self.cookie_token())
             if level in ("user", "admin") and not user:
@@ -940,6 +943,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(403, "Administrator access required")
             req = Req(self, params, body, user, conn, self.client_ip())
             out = fn(req)
+            if method == "POST":
+                store.clear_public_cache()  # any change (admin edit, purchase, deposit…) shows up immediately
+            elif level == "pub" and not params and path in ("/api/catalog", "/api/settings") and not req.set_cookie:
+                store.PUBLIC_CACHE[path] = (time.time(), out)
             self.send_json(200, out, cookie=req.set_cookie)
         except ApiError as e:
             if not self._body_read:
