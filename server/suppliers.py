@@ -368,6 +368,70 @@ def sync(conn, row):
     return out
 
 
+def _bulk_local(conn, row, todo, changed, cats, akeys, have):
+    """SQLite (the database is on this machine, queries are instant): simple per-product writes in small transactions."""
+    for it, m, aid in changed:
+        with tx(conn):  # re-sync: refresh price and stock only, keep the admin's own edits to name/description/image
+            conn.execute("UPDATE variations SET price=?, stock=? WHERE id=?", (it["price"], it["stock"], m["variation_id"]))
+            conn.execute("UPDATE supplier_items SET cost=?, needs_email=? WHERE id=?", (it["cost"], 1 if it["needs_email"] else 0, m["sid"]))
+            if aid:
+                conn.execute("UPDATE products SET app_id=? WHERE id=? AND app_id=0", (aid, m["product_id"]))
+    created = 0
+    for i in range(0, len(todo), 40):
+        with tx(conn):
+            for it in todo[i:i + 40]:
+                cid = cats.get(it["category"])
+                if cid is None:
+                    cid = cats[it["category"]] = conn.execute("INSERT INTO categories(name) VALUES(?)", (it["category"],)).lastrowid
+                pid = conn.execute("INSERT INTO products(category_id,name,description,mode,glyph,color,app_id) VALUES(?,?,?,?,?,?,?)",
+                                   (cid, it["name"], it["description"], "manual", "mono", "#0ea5e9", store.match_app(akeys, it["name"]))).lastrowid
+                vid = conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock) VALUES(?,?,?,?,?,?)",
+                                   (pid, "Standard", it["price"], 1, 10 if row["kind"] in ("prodseller", "buyer") else 1, it["stock"])).lastrowid
+                conn.execute("INSERT INTO supplier_items(supplier_id,external_id,product_id,variation_id,cost,needs_email) VALUES(?,?,?,?,?,?)",
+                             (row["id"], it["ext"], pid, vid, it["cost"], 1 if it["needs_email"] else 0))
+                have[it["ext"]] = {"product_id": pid}
+                created += 1
+        conn.execute("UPDATE suppliers SET sync_note=? WHERE id=?", ("Importing… %d of %d new products saved" % (min(i + 40, len(todo)), len(todo)), row["id"]))
+    return created, len(changed)
+
+
+def _bulk_pg(conn, row, todo, changed, cats, akeys, have):
+    """Remote Postgres: every query is a slow network round trip, so the whole import is a handful of statements that carry all rows as JSON."""
+    for it in todo:  # categories: usually none are new
+        if it["category"] not in cats:
+            cats[it["category"]] = conn.execute("INSERT INTO categories(name) VALUES(?)", (it["category"],)).lastrowid
+    max_qty = 10 if row["kind"] in ("prodseller", "buyer") else 1
+    created = 0
+    if todo:
+        n = len(todo)
+        pids = [r[0] for r in conn.execute("SELECT nextval(pg_get_serial_sequence('products','id')) FROM generate_series(1,%d)" % n).fetchall()]
+        vids = [r[0] for r in conn.execute("SELECT nextval(pg_get_serial_sequence('variations','id')) FROM generate_series(1,%d)" % n).fetchall()]
+        rows = [{"ext": it["ext"], "name": it["name"], "description": it["description"], "category_id": cats[it["category"]],
+                 "app_id": store.match_app(akeys, it["name"]) or 0, "price": it["price"], "stock": it["stock"], "max_qty": max_qty, "cost": it["cost"],
+                 "needs_email": 1 if it["needs_email"] else 0, "pid": pids[i], "vid": vids[i]} for i, it in enumerate(todo)]
+        with tx(conn):
+            conn.execute(
+                "WITH s AS (SELECT * FROM json_to_recordset(?::json) AS x(ext text, name text, description text, category_id bigint, app_id bigint, price bigint, "
+                "stock bigint, max_qty bigint, cost bigint, needs_email bigint, pid bigint, vid bigint)), "
+                "p AS (INSERT INTO products(id,category_id,name,description,mode,glyph,color,app_id) SELECT pid,category_id,name,description,'manual','mono','#0ea5e9',app_id FROM s), "
+                "v AS (INSERT INTO variations(id,product_id,name,price,min_qty,max_qty,stock) SELECT vid,pid,'Standard',price,1,max_qty,stock FROM s) "
+                "INSERT INTO supplier_items(supplier_id,external_id,product_id,variation_id,cost,needs_email) SELECT " + str(int(row["id"])) + ",ext,pid,vid,cost,needs_email FROM s",
+                (json.dumps(rows),))
+        for it, r in zip(todo, rows):
+            have[it["ext"]] = {"product_id": r["pid"]}
+        created = n
+    if changed:
+        rows = [{"vid": m["variation_id"], "sid": m["sid"], "pid": m["product_id"], "price": it["price"], "stock": it["stock"], "cost": it["cost"],
+                 "needs_email": 1 if it["needs_email"] else 0, "app_id": aid} for it, m, aid in changed]
+        rec = "json_to_recordset(?::json) AS s(vid bigint, sid bigint, pid bigint, price bigint, stock bigint, cost bigint, needs_email bigint, app_id bigint)"
+        data = json.dumps(rows)
+        with tx(conn):
+            conn.execute("UPDATE variations SET price=s.price, stock=s.stock FROM " + rec + " WHERE variations.id=s.vid", (data,))
+            conn.execute("UPDATE supplier_items SET cost=s.cost, needs_email=s.needs_email FROM " + rec + " WHERE supplier_items.id=s.sid", (data,))
+            conn.execute("UPDATE products SET app_id=s.app_id FROM " + rec + " WHERE products.id=s.pid AND s.app_id<>0 AND products.app_id=0", (data,))
+    return created, len(changed)
+
+
 def import_catalog(conn, row, path, markup_pct, cents_unit, dry=True):
     for attempt in (1, 2, 3):  # a big catalog can be slow to start or stall once; retry before giving up
         try:
@@ -400,14 +464,14 @@ def import_catalog(conn, row, path, markup_pct, cents_unit, dry=True):
         it["price"] = int((Decimal(it["cost"]) * k).to_integral_value(ROUND_HALF_UP))
     if dry:
         return {"total": len(items), "preview": items[:12]}
-    created = updated = 0
     akeys = store.app_keys(conn)
     cats = {r["name"]: r["id"] for r in conn.execute("SELECT id,name FROM categories").fetchall()}
     # ONE query for everything already imported, so a re-sync only writes what really changed (the database may be remote: every query costs a round trip)
-    have = {m["external_id"]: m for m in conn.execute(
+    cols = ("sid", "external_id", "product_id", "variation_id", "cost", "needs_email", "vprice", "vstock", "app_id")
+    have = {m["external_id"]: {k: m[k] for k in cols} for m in conn.execute(
         "SELECT si.id sid, si.external_id, si.product_id, si.variation_id, si.cost, si.needs_email, v.price vprice, v.stock vstock, p.app_id "
         "FROM supplier_items si JOIN variations v ON v.id=si.variation_id JOIN products p ON p.id=si.product_id WHERE si.supplier_id=?", (row["id"],)).fetchall()}
-    todo = []
+    todo, changed = [], []
     for it in items:
         m = have.get(it["ext"])
         if m is None:
@@ -415,27 +479,16 @@ def import_catalog(conn, row, path, markup_pct, cents_unit, dry=True):
             continue
         aid = 0 if m["app_id"] else store.match_app(akeys, it["name"])  # a product that has no app yet joins the app its name mentions
         if m["vprice"] != it["price"] or m["vstock"] != it["stock"] or m["cost"] != it["cost"] or bool(m["needs_email"]) != bool(it["needs_email"]) or aid:
-            with tx(conn):  # re-sync: refresh price and stock only, keep the admin's own edits to name/description/image
-                conn.execute("UPDATE variations SET price=?, stock=? WHERE id=?", (it["price"], it["stock"], m["variation_id"]))
-                conn.execute("UPDATE supplier_items SET cost=?, needs_email=? WHERE id=?", (it["cost"], 1 if it["needs_email"] else 0, m["sid"]))
-                if aid:
-                    conn.execute("UPDATE products SET app_id=? WHERE id=? AND app_id=0", (aid, m["product_id"]))
-            updated += 1
-    for i in range(0, len(todo), 40):  # new products: a few transactions instead of one per product
-        with tx(conn):
-            for it in todo[i:i + 40]:
-                cid = cats.get(it["category"])
-                if cid is None:
-                    cid = cats[it["category"]] = conn.execute("INSERT INTO categories(name) VALUES(?)", (it["category"],)).lastrowid
-                pid = conn.execute("INSERT INTO products(category_id,name,description,mode,glyph,color,app_id) VALUES(?,?,?,?,?,?,?)",
-                                   (cid, it["name"], it["description"], "manual", "mono", "#0ea5e9", store.match_app(akeys, it["name"]))).lastrowid
-                vid = conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock) VALUES(?,?,?,?,?,?)",
-                                   (pid, "Standard", it["price"], 1, 10 if row["kind"] in ("prodseller", "buyer") else 1, it["stock"])).lastrowid
-                conn.execute("INSERT INTO supplier_items(supplier_id,external_id,product_id,variation_id,cost,needs_email) VALUES(?,?,?,?,?,?)",
-                             (row["id"], it["ext"], pid, vid, it["cost"], 1 if it["needs_email"] else 0))
-                have[it["ext"]] = {"product_id": pid}
-                created += 1
-        conn.execute("UPDATE suppliers SET sync_note=? WHERE id=?", ("Importing… %d of %d new products saved" % (min(i + 40, len(todo)), len(todo)), row["id"]))
+            changed.append((it, m, aid))
+    if db.USE_PG:
+        try:
+            created, updated = _bulk_pg(conn, row, todo, changed, cats, akeys, have)
+        except Exception as e:  # never lose the import: fall back to the slower one-by-one way
+            import sys
+            print("bulk import failed (%s); using the slow way" % e, file=sys.stderr, flush=True)
+            created, updated = _bulk_local(conn, row, todo, changed, cats, akeys, have)
+    else:
+        created, updated = _bulk_local(conn, row, todo, changed, cats, akeys, have)
     # products the supplier no longer lists become unavailable instead of keeping stale stock
     seen = {it["ext"] for it in items}
     with tx(conn):
@@ -454,7 +507,6 @@ def import_catalog(conn, row, path, markup_pct, cents_unit, dry=True):
             break
         url = _download_image(it["image"])
         if url:
-            with tx(conn):
-                conn.execute("UPDATE products SET image=? WHERE id=?", (url, m["product_id"]))
+            conn.execute("UPDATE products SET image=? WHERE id=?", (url, m["product_id"]))
             imgs += 1
     return {"created": created, "updated": updated, "images": imgs, "total": len(items)}
