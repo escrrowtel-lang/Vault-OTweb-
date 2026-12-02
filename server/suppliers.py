@@ -358,7 +358,7 @@ def sync(conn, row):
 
 
 def import_catalog(conn, row, path, markup_pct, cents_unit, dry=True):
-    status, ctype, body = request(row, path, timeout=20, limit=3_000_000)
+    status, ctype, body = request(row, path, timeout=60, limit=25_000_000)
     if status != 200:
         raise ApiError(400, "Supplier returned HTTP %d for %s" % (status, path))
     try:

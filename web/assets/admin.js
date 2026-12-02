@@ -14,8 +14,13 @@
       var t = (location.hash || "#dash").slice(1);
       if (!views[t]) t = "dash";
       document.querySelectorAll("#at .tab").forEach(function (b) { b.classList.toggle("on", b.dataset.t === t); });
-      $("#pane").innerHTML = '<div class="skeleton"></div>';
-      views[t]($("#pane")).catch(function (e) { $("#pane").innerHTML = '<div class="empty">' + esc(e.message) + "</div>"; });
+      /* every render gets its own container, so a slow view that finishes late
+         can only write into a detached node and never over the current tab */
+      var pane = $("#pane"), box = document.createElement("div");
+      box.innerHTML = '<div class="skeleton"></div>';
+      pane.innerHTML = "";
+      pane.appendChild(box);
+      views[t](box).catch(function (e) { box.innerHTML = '<div class="empty">' + esc(e.message) + "</div>"; });
     };
     window.addEventListener("hashchange", show);
     window.reloadView = show;
