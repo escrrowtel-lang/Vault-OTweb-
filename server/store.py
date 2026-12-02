@@ -254,6 +254,24 @@ APP_ALIASES = {
     "discord nitro": ["nitro", "discord"], "telegram premium": ["telegram"], "snapchat": ["snapchat plus", "snap"], "jiocinema": ["jio cinema", "jiohotstar"],
     "amazon music": ["amazon prime music"], "sonyliv": ["sony liv"], "zee5": ["zee 5"], "hbo max": ["max"],
 }
+APP_ALIASES.update({
+    "nordvpn": ["nord vpn"], "expressvpn": ["express vpn"], "protonvpn": ["proton vpn", "proton"], "surfshark": ["surf shark"],
+    "chatgpt": ["openai", "gpt", "codex", "chat gpt", "sora"], "gemini": ["google ai", "veo", "gemini ultra", "gemini pro", "antigravity", "google one"],
+    "claude": ["anthropic"], "adobe": ["photoshop", "adobe express", "firefox express", "lightroom", "premiere", "acrobat"], "capcut": ["cap cut"],
+    "perplexity": ["perplexity pro"], "grok": ["supergrok", "x premium"], "canva": ["canva pro"], "midjourney": ["mid journey"],
+    "duolingo": ["duolingo super", "duo"], "spotify": ["spotify premium"], "youtube premium": ["youtube", "yt premium", "yt"],
+})
+
+# Well-known services that are NOT in the ready-made list. When a product mentions one, the app is created on the spot (name + letter tile; add the logo later).
+EXTRA_BRANDS = {
+    "Figma": [], "Zoom": [], "Udemy": [], "ElevenLabs": ["eleven labs", "elevenlabs"], "Replit": [], "Miro": [], "JetBrains": ["jetbrains", "pycharm", "intellij"],
+    "Autodesk": ["autodesk"], "Framer": [], "Scribd": [], "edX": [], "iLovePDF": ["ilovepdf", "i love pdf", "pdf2go"], "HMA VPN": ["hma", "hma vpn"],
+    "Gmail": ["gmail"], "Outlook & Hotmail": ["outlook", "hotmail"], "DeepSeek": ["deepseek"], "Kimi": ["kimi"], "Shahid": ["shahid"], "Render": [],
+    "Cursor": [], "Windsurf": [], "Lovable": [], "GitHub Copilot": ["github copilot", "github"], "Quillbot": [], "Turnitin": [], "Semrush": [], "Ahrefs": [],
+    "Envato": [], "Freepik": [], "PicsArt": ["picsart"], "Alight Motion": [], "Udacity": [], "Pluralsight": [], "Mubi": [], "Vimeo": [], "Dropbox": [],
+    "Google One": [], "OneDrive": [], "Office 365": [], "Windows": ["windows key", "windows 11", "windows 10"], "Kaspersky": [], "McAfee": [], "Norton": [],
+    "IPVanish": [], "PIA VPN": ["pia"], "CyberGhost": [], "Hotspot Shield": [], "Tunnelbear": [], "V2Ray": ["v2ray"], "Proxy": ["proxy", "proxies"],
+}
 
 
 def _words(s):
@@ -280,11 +298,25 @@ def match_app(keys, product_name):
 
 
 def auto_assign_apps(conn):
-    """Put every product that has no app yet into the app its name mentions. Never changes a product that already has an app."""
+    """Put every product that has no app yet into the app its name mentions. Never changes a product that already has an app.
+    A product that names a well-known service we have no app for yet gets that app created (letter tile)."""
     keys = app_keys(conn)
     n = 0
+    names = {r["name"].lower(): r["id"] for r in conn.execute("SELECT id,name FROM apps").fetchall()}
+    extra = [(brand, [_words(brand).strip()] + [_words(t).strip() for t in terms]) for brand, terms in EXTRA_BRANDS.items()]
+    pos = (conn.execute("SELECT COALESCE(MAX(position),0) AS p FROM apps").fetchone()["p"] or 0) + 1
     for p in conn.execute("SELECT id,name FROM products WHERE app_id=0").fetchall():
         aid = match_app(keys, p["name"])
+        if not aid:
+            hay = _words(p["name"])
+            for brand, terms in extra:
+                if any(t and (" %s " % t) in hay for t in terms):
+                    aid = names.get(brand.lower())
+                    if not aid:
+                        aid = names[brand.lower()] = conn.execute("INSERT INTO apps(name,emoji,position,active,image) VALUES(?,?,?,?,?)", (brand, "", pos, 1, "")).lastrowid
+                        pos += 1
+                        keys.append((aid, [_words(brand).strip()] + [_words(t).strip() for t in dict(EXTRA_BRANDS)[brand]]))
+                    break
         if aid:
             conn.execute("UPDATE products SET app_id=? WHERE id=?", (aid, p["id"]))
             n += 1

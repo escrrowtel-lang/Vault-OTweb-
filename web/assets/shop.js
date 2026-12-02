@@ -169,7 +169,7 @@
     load().then(function (d) {
       cats.innerHTML = d.length ? d.map(catCard).join("") : '<div class="empty">The catalog is being prepared. Plans will appear here soon.</div>';
       var ag = $("#apps");
-      if (ag) { var la = liveApps(); ag.innerHTML = la.map(appCard).join(""); var sec = ag.closest("section"); if (sec) sec.hidden = !la.length; }
+      if (ag) { var la = liveApps().sort(function (x, y) { return (y.pinned || 0) - (x.pinned || 0) || y.count - x.count; }), more = la.length > 12; la = la.slice(0, 12); ag.innerHTML = la.map(appCard).join("") + (more ? '<a class="card cat appcard" href="plans.html" style="display:grid;place-items:center;text-align:center"><h3>All apps &#8594;</h3><small>See every app and plan</small></a>' : ""); var sec = ag.closest("section"); if (sec) sec.hidden = !la.length; }
       fillShowcase();
       var dots = $("#dots");
       if (dots) dots.innerHTML = d.slice(0, 7).map(function (c) { return '<span class="chip">' + esc(c.name) + "</span>"; }).join("");

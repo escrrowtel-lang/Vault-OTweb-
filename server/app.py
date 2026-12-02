@@ -442,6 +442,16 @@ def adm_apps_assign(r):
     return {"ok": True, "assigned": n, "in_apps": total_in_apps, "without_app": len(left), "examples": left[:40]}
 
 
+@route("POST", "/api/admin/apps/clean", "admin")
+def adm_apps_clean(r):
+    """Delete every app that has no product (they are never shown to customers anyway); the ready-made list can be added again any time."""
+    rows = r.conn.execute("SELECT id FROM apps WHERE id NOT IN (SELECT app_id FROM products WHERE app_id<>0)").fetchall()
+    for a in rows:
+        r.conn.execute("DELETE FROM apps WHERE id=?", (a["id"],))
+    store.audit(r.conn, r.user["id"], "apps_clean", "%d apps" % len(rows))
+    return {"ok": True, "removed": len(rows)}
+
+
 @route("POST", "/api/admin/product", "admin")
 def adm_product(r):
     cat, name = r.need("category_id", "name")
