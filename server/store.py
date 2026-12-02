@@ -215,7 +215,7 @@ def clear_public_cache():
 def public_apps(conn):
     """Active apps (brands). Each app has ONE logo that is shown on every product assigned to it."""
     return [{"id": a["id"], "name": a["name"], "emoji": a["emoji"], "image": a["image"]}
-            for a in conn.execute("SELECT * FROM apps WHERE active=1 ORDER BY position,name,id").fetchall()]
+            for a in conn.execute("SELECT * FROM apps WHERE active=1 ORDER BY pinned DESC,position,name,id").fetchall()]
 
 
 def public_catalog(conn):
@@ -223,7 +223,7 @@ def public_catalog(conn):
     needs = {r["variation_id"] for r in conn.execute("SELECT variation_id FROM supplier_items WHERE needs_email=1").fetchall()}
     inv = stock_map(conn)
     apps = {a["id"]: a for a in conn.execute("SELECT * FROM apps WHERE active=1").fetchall()}
-    prods_by_cat = _group(conn.execute("SELECT * FROM products WHERE active=1 ORDER BY position,id").fetchall(), "category_id")
+    prods_by_cat = _group(conn.execute("SELECT * FROM products WHERE active=1 ORDER BY pinned DESC,position,id").fetchall(), "category_id")
     vars_by_prod = _group(conn.execute("SELECT * FROM variations WHERE active=1 ORDER BY position,price,id").fetchall(), "product_id")
     for c in conn.execute("SELECT * FROM categories WHERE active=1 ORDER BY position,id").fetchall():
         prods = []
@@ -240,7 +240,7 @@ def public_catalog(conn):
                 image = (app["image"] if app and app["image"] else "") or p["image"] or c["image"]
                 prods.append({"id": p["id"], "name": p["name"], "description": p["description"], "image": image,
                               "glyph": p["glyph"], "color": p["color"], "mode": p["mode"], "variations": vs,
-                              "app_id": app["id"] if app else 0, "app_name": app["name"] if app else ""})
+                              "app_id": app["id"] if app else 0, "app_name": app["name"] if app else "", "pinned": p["pinned"]})
         if prods:
             out.append({"id": c["id"], "name": c["name"], "emoji": c["emoji"], "image": c["image"], "products": prods})
     return out

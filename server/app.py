@@ -408,11 +408,11 @@ def adm_app(r):
     b = r.body
     if not str(name).strip():
         raise ApiError(400, "Name is required")
-    vals = (str(name).strip()[:60], str(b.get("emoji", ""))[:8], _int(b.get("position")), _b(b.get("active", 1)), _image(b.get("image")))
+    vals = (str(name).strip()[:60], str(b.get("emoji", ""))[:8], _int(b.get("position")), _b(b.get("active", 1)), _image(b.get("image")), _b(b.get("pinned")))
     if b.get("id"):
-        r.conn.execute("UPDATE apps SET name=?,emoji=?,position=?,active=?,image=? WHERE id=?", vals + (_int(b["id"]),))
+        r.conn.execute("UPDATE apps SET name=?,emoji=?,position=?,active=?,image=?,pinned=? WHERE id=?", vals + (_int(b["id"]),))
     else:
-        r.conn.execute("INSERT INTO apps(name,emoji,position,active,image) VALUES(?,?,?,?,?)", vals)
+        r.conn.execute("INSERT INTO apps(name,emoji,position,active,image,pinned) VALUES(?,?,?,?,?,?)", vals)
     return {"ok": True}
 
 
@@ -452,14 +452,14 @@ def adm_product(r):
         raise ApiError(404, "App not found")
     vals = (_int(cat), str(name).strip()[:100], str(b.get("description", ""))[:4000], _image(b.get("image")),
             str(b.get("glyph", "star"))[:20], _color(b.get("color")), mode, _b(b.get("quick_drop")),
-            _int(b.get("position")), _b(b.get("active", 1)), app_id)
+            _int(b.get("position")), _b(b.get("active", 1)), app_id, _b(b.get("pinned")))
     if not r.conn.execute("SELECT 1 FROM categories WHERE id=?", (_int(cat),)).fetchone():
         raise ApiError(404, "Category not found")
     if b.get("id"):
-        r.conn.execute("UPDATE products SET category_id=?,name=?,description=?,image=?,glyph=?,color=?,mode=?,quick_drop=?,position=?,active=?,app_id=? WHERE id=?",
+        r.conn.execute("UPDATE products SET category_id=?,name=?,description=?,image=?,glyph=?,color=?,mode=?,quick_drop=?,position=?,active=?,app_id=?,pinned=? WHERE id=?",
                        vals + (_int(b["id"]),))
     else:
-        r.conn.execute("INSERT INTO products(category_id,name,description,image,glyph,color,mode,quick_drop,position,active,app_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)", vals)
+        r.conn.execute("INSERT INTO products(category_id,name,description,image,glyph,color,mode,quick_drop,position,active,app_id,pinned) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", vals)
     return {"ok": True}
 
 

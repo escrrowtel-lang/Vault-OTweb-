@@ -91,13 +91,13 @@
       var h = '<div class="bar"><button class="btn btn-primary btn-sm" data-a="newcat">+ Category</button> <button class="btn btn-primary btn-sm" data-a="newapp">+ App</button> <button class="btn btn-ghost btn-sm" data-a="seedapps">Add popular apps (logos included)</button> <button class="btn btn-ghost btn-sm" data-a="autoapps">Put products into their apps</button></div>';
       h += '<div class="card" style="margin-bottom:18px"><div class="orow"><h3>Apps</h3></div><p class="muted small">An app (Netflix, Spotify…) has ONE logo. Pick the app inside a product and that logo + name shows on the product everywhere, in categories too.</p>' +
         (apps.length ? '<div class="grid g-cats" style="margin-top:12px">' + apps.map(function (a) {
-          return '<div class="card" style="padding:14px"><div class="mhead" style="margin:0">' + C.icon({ image: a.image, name: a.name, glyph: "mono" }, 44) + "<div><b>" + esc(a.name) + "</b>" + (a.active ? "" : ' <span class="badge b-out">hidden</span>') +
+          return '<div class="card" style="padding:14px"><div class="mhead" style="margin:0">' + C.icon({ image: a.image, name: a.name, glyph: "mono" }, 44) + "<div><b>" + esc(a.name) + "</b>" + (a.pinned ? ' <span class="badge b-in">pinned</span>' : "") + (a.active ? "" : ' <span class="badge b-out">hidden</span>') +
             '<br><small class="muted">' + a.products + " product" + (a.products === 1 ? "" : "s") + '</small></div></div><div style="margin-top:10px"><button class="btn btn-ghost btn-sm" data-a="editapp" data-id="' + a.id + '">Edit</button> <button class="btn btn-ghost btn-sm" data-a="delapp" data-id="' + a.id + '">Delete</button></div></div>';
         }).join("") + "</div>" : '<div class="empty">No apps yet. Press “Add popular apps” or “+ App”.</div>') + "</div>";
       cats.forEach(function (c) {
         h += '<div class="card" style="margin-bottom:18px"><div class="orow"><h3>' + esc(c.name) + (c.active ? "" : ' <span class="badge b-out">hidden</span>') + '</h3><div><button class="btn btn-ghost btn-sm" data-a="editcat" data-id="' + c.id + '">Edit</button> <button class="btn btn-ghost btn-sm" data-a="newprod" data-id="' + c.id + '">+ Product</button></div></div>';
         c.products.forEach(function (p) {
-          h += '<div class="aprod"><div class="orow">' + '<div class="mhead" style="margin:0">' + C.icon(p, 44) + "<div><b>" + esc(p.name) + '</b> <span class="badge ' + (p.mode === "auto" ? "b-in" : "b-pre") + '">' + p.mode + "</span>" + (p.quick_drop ? ' <span class="badge b-low">quick drop</span>' : "") + (p.active ? "" : ' <span class="badge b-out">hidden</span>') + "</div></div>" +
+          h += '<div class="aprod"><div class="orow">' + '<div class="mhead" style="margin:0">' + C.icon(p, 44) + "<div><b>" + esc(p.name) + '</b>' + (p.pinned ? ' <span class="badge b-in">pinned</span>' : "") + ' <span class="badge ' + (p.mode === "auto" ? "b-in" : "b-pre") + '">' + p.mode + "</span>" + (p.quick_drop ? ' <span class="badge b-low">quick drop</span>' : "") + (p.active ? "" : ' <span class="badge b-out">hidden</span>') + "</div></div>" +
             '<div><button class="btn btn-ghost btn-sm" data-a="editprod" data-id="' + p.id + '">Edit</button> <button class="btn btn-ghost btn-sm" data-a="newvar" data-id="' + p.id + '">+ Plan</button></div></div>';
           if (p.variations.length) h += '<div class="tbl"><table><tr><th>Plan</th><th>Price</th><th>Qty</th><th>' + (p.mode === "auto" ? "Inventory" : "Stock") + "</th><th></th></tr>" + p.variations.map(function (v) {
             return "<tr><td>" + esc(v.name) + (v.active ? "" : " <small>(hidden)</small>") + "</td><td>" + money(v.price) + "</td><td>" + v.min_qty + "–" + v.max_qty + "</td><td>" + v.available + '</td><td><button class="btn btn-ghost btn-sm" data-a="editvar" data-id="' + v.id + '">Edit</button> ' +
@@ -112,7 +112,7 @@
       var findProd = function (id) { for (var i = 0; i < cats.length; i++) for (var j = 0; j < cats[i].products.length; j++) if (cats[i].products[j].id === id) return cats[i].products[j]; };
       var findVar = function (id) { for (var i = 0; i < cats.length; i++) for (var j = 0; j < cats[i].products.length; j++) for (var k = 0; k < cats[i].products[j].variations.length; k++) if (cats[i].products[j].variations[k].id === id) return [cats[i].products[j].variations[k], cats[i].products[j]]; };
       var catF = [{ k: "name", label: "Name" }, { k: "image", label: "Category image (used for every product in it that has no own image)", type: "image" }, { k: "position", label: "Sort order (lowest first)", type: "number", def: 0 }, { k: "active", label: "Visible", type: "checkbox", def: 1 }];
-      var appF = [{ k: "name", label: "App name (e.g. Netflix)" }, { k: "image", label: "App logo (one image, shown on all its products)", type: "image" }, { k: "position", label: "Sort order (lowest first)", type: "number", def: 0 }, { k: "active", label: "Visible", type: "checkbox", def: 1 }];
+      var appF = [{ k: "name", label: "App name (e.g. Netflix)" }, { k: "image", label: "App logo (one image, shown on all its products)", type: "image" }, { k: "pinned", label: "Pin to top (shown first to customers)", type: "checkbox" }, { k: "position", label: "Sort order (lowest first)", type: "number", def: 0 }, { k: "active", label: "Visible", type: "checkbox", def: 1 }];
       var prodF = [
         { k: "category_id", label: "Category", type: "select", options: cats.map(function (c) { return [c.id, c.name]; }) },
         { k: "app_id", label: "App (optional: its logo and name will show on this product)", type: "select", options: [[0, "— no app —"]].concat(apps.map(function (a) { return [a.id, a.name]; })), def: 0 },
@@ -122,7 +122,7 @@
         { k: "color", label: "Icon colour", type: "color", def: "#0ea5e9" },
         { k: "image", label: "Custom icon image (optional, PNG/JPG/WEBP)", type: "image", help: "Only upload images you have the right to use." },
         { k: "quick_drop", label: "Quick drop (hide automatically when sold out)", type: "checkbox" },
-        { k: "position", label: "Sort order", type: "number", def: 0 }, { k: "active", label: "Visible", type: "checkbox", def: 1 }];
+        { k: "pinned", label: "Pin to top (shown first to customers)", type: "checkbox" }, { k: "position", label: "Sort order", type: "number", def: 0 }, { k: "active", label: "Visible", type: "checkbox", def: 1 }];
       var varF = function (mode) {
         return [{ k: "name", label: "Plan name (1 Month, 1 Year…)" }, { k: "price", label: "Price (USD)", type: "number", step: "0.01" },
           { k: "min_qty", label: "Min qty", type: "number", def: 1 }, { k: "max_qty", label: "Max qty", type: "number", def: 1 }]
