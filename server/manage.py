@@ -143,6 +143,33 @@ def main():
             conn.execute("UPDATE users SET referred_by=NULL WHERE referred_by=?", (uid,))
             conn.execute("DELETE FROM users WHERE id=?", (uid,))
             print("User deleted:", sys.argv[2])
+        elif cmd == "sync-suppliers":
+            import time, json
+            import suppliers
+            for sup in conn.execute("SELECT * FROM suppliers WHERE active=1").fetchall():
+                print("== %s (%s, %s)" % (sup["name"], sup["kind"], sup["base_url"]), flush=True)
+                path = sup["catalog_path"] or suppliers.BUYER_CATALOG
+                t = time.time()
+                try:
+                    st, ct, body = suppliers.request(sup, path, timeout=60, limit=25_000_000)
+                except Exception as e:
+                    print("download failed after %.1fs: %s" % (time.time() - t, getattr(e, "msg", e)))
+                    continue
+                print("download: HTTP %s, %d KB, %.1fs" % (st, len(body) // 1024, time.time() - t), flush=True)
+                try:
+                    j = json.loads(body)
+                except ValueError:
+                    print("not JSON; starts with:", body[:200].replace(sup["api_key"] or "~", "[hidden]"))
+                    continue
+                prods = j.get("products") if isinstance(j, dict) else j
+                if isinstance(prods, list) and prods and isinstance(prods[0], dict):
+                    first = {k: (v if not isinstance(v, str) else v[:60]) for k, v in prods[0].items() if k != "description"}
+                    print("products in response:", len(prods), "| first product:", json.dumps(first, ensure_ascii=False)[:900])
+                items = suppliers.normalize(j, False, None if str(j.get("walletCurrency", "")).upper() == "USD" else (sup["rate"] or None), sup["kind"] == "buyer") if isinstance(j, dict) else []
+                print("recognised by the store:", len(items), flush=True)
+                t = time.time()
+                suppliers.sync(conn, sup)
+                print("sync took %.1fs ->" % (time.time() - t), conn.execute("SELECT sync_note FROM suppliers WHERE id=?", (sup["id"],)).fetchone()[0])
         elif cmd == "seed-apps" and "--categories" not in sys.argv:
             added, updated = store.seed_apps(conn, db.UPLOAD_DIR)
             print("Apps added: %d, logos filled in on existing: %d. Assign products to an app in Admin > Catalog." % (added, updated))
