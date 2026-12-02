@@ -402,45 +402,58 @@ def import_catalog(conn, row, path, markup_pct, cents_unit, dry=True):
     created = updated = 0
     akeys = store.app_keys(conn)
     cats = {r["name"]: r["id"] for r in conn.execute("SELECT id,name FROM categories").fetchall()}
+    # ONE query for everything already imported, so a re-sync only writes what really changed (the database may be remote: every query costs a round trip)
+    have = {m["external_id"]: m for m in conn.execute(
+        "SELECT si.id sid, si.external_id, si.product_id, si.variation_id, si.cost, si.needs_email, v.price vprice, v.stock vstock, p.app_id "
+        "FROM supplier_items si JOIN variations v ON v.id=si.variation_id JOIN products p ON p.id=si.product_id WHERE si.supplier_id=?", (row["id"],)).fetchall()}
+    todo = []
     for it in items:
-        with tx(conn):
-            cid = cats.get(it["category"])
-            if cid is None:
-                cid = cats[it["category"]] = conn.execute("INSERT INTO categories(name) VALUES(?)", (it["category"],)).lastrowid
-            m = conn.execute("SELECT * FROM supplier_items WHERE supplier_id=? AND external_id=?", (row["id"], it["ext"])).fetchone()
-            if m:  # re-sync: refresh price and stock only, keep the admin's own edits to name/description/image
+        m = have.get(it["ext"])
+        if m is None:
+            todo.append(it)
+            continue
+        aid = 0 if m["app_id"] else store.match_app(akeys, it["name"])  # a product that has no app yet joins the app its name mentions
+        if m["vprice"] != it["price"] or m["vstock"] != it["stock"] or m["cost"] != it["cost"] or bool(m["needs_email"]) != bool(it["needs_email"]) or aid:
+            with tx(conn):  # re-sync: refresh price and stock only, keep the admin's own edits to name/description/image
                 conn.execute("UPDATE variations SET price=?, stock=? WHERE id=?", (it["price"], it["stock"], m["variation_id"]))
-                conn.execute("UPDATE supplier_items SET cost=?, needs_email=? WHERE id=?", (it["cost"], 1 if it["needs_email"] else 0, m["id"]))
-                aid = store.match_app(akeys, it["name"])  # a product that has no app yet joins the app its name mentions
+                conn.execute("UPDATE supplier_items SET cost=?, needs_email=? WHERE id=?", (it["cost"], 1 if it["needs_email"] else 0, m["sid"]))
                 if aid:
                     conn.execute("UPDATE products SET app_id=? WHERE id=? AND app_id=0", (aid, m["product_id"]))
-                updated += 1
-                continue
-            pid = conn.execute("INSERT INTO products(category_id,name,description,mode,glyph,color,app_id) VALUES(?,?,?,?,?,?,?)",
-                               (cid, it["name"], it["description"], "manual", "mono", "#0ea5e9", store.match_app(akeys, it["name"]))).lastrowid
-            vid = conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock) VALUES(?,?,?,?,?,?)",
-                               (pid, "Standard", it["price"], 1, 10 if row["kind"] in ("prodseller", "buyer") else 1, it["stock"])).lastrowid
-            conn.execute("INSERT INTO supplier_items(supplier_id,external_id,product_id,variation_id,cost,needs_email) VALUES(?,?,?,?,?,?)",
-                         (row["id"], it["ext"], pid, vid, it["cost"], 1 if it["needs_email"] else 0))
-            created += 1
+            updated += 1
+    for i in range(0, len(todo), 40):  # new products: a few transactions instead of one per product
+        with tx(conn):
+            for it in todo[i:i + 40]:
+                cid = cats.get(it["category"])
+                if cid is None:
+                    cid = cats[it["category"]] = conn.execute("INSERT INTO categories(name) VALUES(?)", (it["category"],)).lastrowid
+                pid = conn.execute("INSERT INTO products(category_id,name,description,mode,glyph,color,app_id) VALUES(?,?,?,?,?,?,?)",
+                                   (cid, it["name"], it["description"], "manual", "mono", "#0ea5e9", store.match_app(akeys, it["name"]))).lastrowid
+                vid = conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock) VALUES(?,?,?,?,?,?)",
+                                   (pid, "Standard", it["price"], 1, 10 if row["kind"] in ("prodseller", "buyer") else 1, it["stock"])).lastrowid
+                conn.execute("INSERT INTO supplier_items(supplier_id,external_id,product_id,variation_id,cost,needs_email) VALUES(?,?,?,?,?,?)",
+                             (row["id"], it["ext"], pid, vid, it["cost"], 1 if it["needs_email"] else 0))
+                have[it["ext"]] = {"product_id": pid}
+                created += 1
+        conn.execute("UPDATE suppliers SET sync_note=? WHERE id=?", ("Importing… %d of %d new products saved" % (min(i + 40, len(todo)), len(todo)), row["id"]))
     # products the supplier no longer lists become unavailable instead of keeping stale stock
     seen = {it["ext"] for it in items}
     with tx(conn):
-        for m in conn.execute("SELECT external_id, variation_id FROM supplier_items WHERE supplier_id=?", (row["id"],)).fetchall():
-            if m["external_id"] not in seen:
+        for ext, m in have.items():
+            if ext not in seen and "variation_id" in m and m["vstock"]:
                 conn.execute("UPDATE variations SET stock=0 WHERE id=?", (m["variation_id"],))
         conn.execute("UPDATE suppliers SET catalog_path=?, markup=?, cents=? WHERE id=?", (path, str(markup_pct), 1 if cents_unit else 0, row["id"]))
     # images (outside the DB transaction), bounded so one request cannot run forever
     t0, imgs = time.time(), 0
+    noimg = {r["id"] for r in conn.execute("SELECT id FROM products WHERE image=''").fetchall()}
     for it in items:
-        if not it["image"] or time.time() - t0 > 45:
+        m = have.get(it["ext"])
+        if not it["image"] or not m or m["product_id"] not in noimg:
             continue
-        m = conn.execute("SELECT product_id FROM supplier_items WHERE supplier_id=? AND external_id=?", (row["id"], it["ext"])).fetchone()
-        cur = conn.execute("SELECT image FROM products WHERE id=?", (m["product_id"],)).fetchone() if m else None
-        if cur and not cur["image"]:
-            url = _download_image(it["image"])
-            if url:
-                with tx(conn):
-                    conn.execute("UPDATE products SET image=? WHERE id=?", (url, m["product_id"]))
-                imgs += 1
+        if time.time() - t0 > 45:
+            break
+        url = _download_image(it["image"])
+        if url:
+            with tx(conn):
+                conn.execute("UPDATE products SET image=? WHERE id=?", (url, m["product_id"]))
+            imgs += 1
     return {"created": created, "updated": updated, "images": imgs, "total": len(items)}
