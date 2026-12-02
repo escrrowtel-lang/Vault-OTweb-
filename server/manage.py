@@ -151,7 +151,7 @@ def main():
                 path = sup["catalog_path"] or suppliers.BUYER_CATALOG
                 t = time.time()
                 try:
-                    st, ct, body = suppliers.request(sup, path, timeout=60, limit=25_000_000)
+                    st, ct, body = suppliers.request(sup, path, timeout=240, limit=25_000_000)
                 except Exception as e:
                     print("download failed after %.1fs: %s" % (time.time() - t, getattr(e, "msg", e)))
                     continue

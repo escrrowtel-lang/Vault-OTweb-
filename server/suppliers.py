@@ -138,7 +138,7 @@ def request(row, path, timeout=10, limit=200_000, method="GET", body=None, extra
     data = json.dumps(body).encode() if body is not None else None
     try:
         with opener.open(urllib.request.Request(url, data=data, headers=headers, method=method), timeout=timeout) as r:
-            buf, deadline = [], time.time() + max(timeout * 2, 20)  # the socket timeout is per read, so a trickling reply needs its own total limit
+            buf, deadline = [], time.time() + max(timeout * 2, 20) if timeout < 100 else timeout + 120  # the socket timeout is per read, so a trickling reply needs its own total limit
             got = 0
             while got < limit:
                 chunk = r.read(min(65536, limit - got))
@@ -368,7 +368,7 @@ def sync(conn, row):
 
 
 def import_catalog(conn, row, path, markup_pct, cents_unit, dry=True):
-    status, ctype, body = request(row, path, timeout=60, limit=25_000_000)
+    status, ctype, body = request(row, path, timeout=240, limit=25_000_000)
     if status != 200:
         raise ApiError(400, "Supplier returned HTTP %d for %s" % (status, path))
     try:
