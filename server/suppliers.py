@@ -61,10 +61,14 @@ def save(conn, data, existing_id=None):
     if not HEADER_RE.match(header):
         raise ApiError(400, "Invalid header name")
     key = str(data.get("api_key", "")).strip()
-    if len(key) > 500 or re.search(r"[\s\r\n]", key):
-        raise ApiError(400, "Invalid API key")
-    active = 1 if data.get("active", 1) in (1, True, "1") else 0
     kind = data.get("kind", "generic")
+    if kind == "buyer" and key:  # pasted text often carries extra words or line breaks: keep just the tgb_ key
+        m = re.search(r"tgb_[A-Za-z0-9]{8,}", key)
+        if m:
+            key = m.group(0)
+    if len(key) > 500 or re.search(r"[\s\r\n]", key):
+        raise ApiError(400, "Invalid API key: it must be one single word with no spaces or line breaks. Copy only the key itself.")
+    active = 1 if data.get("active", 1) in (1, True, "1") else 0
     if kind not in ("generic", "prodseller", "buyer"):
         raise ApiError(400, "Invalid API type")
     rate = str(data.get("rate", "") or "").strip()

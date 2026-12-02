@@ -828,6 +828,13 @@ class SupplierBuyerApi(unittest.TestCase):
         self.sid = sp.save(conn, {"name": "Canboso", "base_url": "http://127.0.0.1:%d" % self.srv.server_port, "api_key": "tgb_secret", "kind": "buyer", "rate": "26000"})
         self.row = conn.execute("SELECT * FROM suppliers WHERE id=?", (self.sid,)).fetchone()
 
+    def test_pasted_text_around_the_key_is_cleaned(self):
+        for pasted in ("tgb_abcdef1234567890abcdef\n(tap to paste)", "Your key: tgb_abcdef1234567890abcdef  ", "tgb_abcdef1234567890abcdef"):
+            sid = self.sp.save(conn, {"name": "Paste", "base_url": "http://127.0.0.1:%d" % self.srv.server_port, "api_key": pasted, "kind": "buyer", "rate": "26000"})
+            self.assertEqual(conn.execute("SELECT api_key FROM suppliers WHERE id=?", (sid,)).fetchone()[0], "tgb_abcdef1234567890abcdef")
+        with self.assertRaises(ApiError):
+            self.sp.save(conn, {"name": "Bad", "base_url": "http://127.0.0.1:%d" % self.srv.server_port, "api_key": "not a key", "kind": "buyer", "rate": "26000"})
+
     def test_rate_required_and_catalog_import(self):
         with self.assertRaises(ApiError):
             self.sp.save(conn, {"name": "X", "base_url": "https://canboso.com", "api_key": "k", "kind": "buyer"})
