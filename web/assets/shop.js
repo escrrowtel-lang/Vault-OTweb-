@@ -61,11 +61,24 @@
       var o = m[p.app_id] || (m[p.app_id] = { n: 0, low: null });
       o.n++; var f = fromPrice(p); if (o.low === null || f < o.low) o.low = f;
     }); });
-    return apps.filter(function (a) { return m[a.id]; }).map(function (a) { return { id: a.id, name: a.name, emoji: a.emoji, image: a.image, count: m[a.id].n, from: m[a.id].low }; });
+    return apps.filter(function (a) { return m[a.id]; }).map(function (a) { return { id: a.id, name: a.name, emoji: a.emoji, image: a.image, pinned: a.pinned, count: m[a.id].n, from: m[a.id].low }; });
   }
   function appCard(a) {
-    return '<a class="card cat appcard" href="plans.html?app=' + a.id + '">' + C.icon({ image: a.image, name: a.name, glyph: "mono" }, 56) +
-      "<h3>" + esc(a.name) + "</h3><small>" + a.count + " product" + (a.count === 1 ? "" : "s") + '</small><div class="from">From ' + money(a.from) + "</div></a>";
+    return '<a class="card cat appcard' + (a.pinned ? " pinned" : "") + '" href="plans.html?app=' + a.id + '">' + (a.pinned ? '<em class="apin">&#9733; Top pick</em>' : "") + C.icon({ image: a.image, name: a.name, glyph: "mono" }, 56) +
+      "<h3>" + esc(a.name) + "</h3><small>" + a.count + " plan" + (a.count === 1 ? "" : "s") + '</small><div class="from"><span>&#10022; Starting at</span><b>' + money(a.from) + "</b></div></a>";
+  }
+  /* hero showcase: the floating chips show the apps pinned in the admin (best-stocked apps when nothing is pinned yet) */
+  function fillShowcase() {
+    var slots = document.querySelectorAll(".hero-showcase .app-float"); if (!slots.length) return;
+    var la = liveApps(), pick = la.filter(function (a) { return a.pinned; });
+    if (!pick.length) pick = la.slice().sort(function (x, y) { return y.count - x.count; });
+    slots.forEach(function (el, i) {
+      var a = pick[i];
+      if (!a) { el.hidden = true; return; }
+      el.hidden = false;
+      el.href = "plans.html?app=" + a.id;
+      el.innerHTML = C.icon({ image: a.image, name: a.name, glyph: "mono" }, 43) + "<span>" + esc(a.name) + "</span>";
+    });
   }
 
   /* ---------- product modal + checkout ---------- */
@@ -157,6 +170,7 @@
       cats.innerHTML = d.length ? d.map(catCard).join("") : '<div class="empty">The catalog is being prepared. Plans will appear here soon.</div>';
       var ag = $("#apps");
       if (ag) { var la = liveApps(); ag.innerHTML = la.map(appCard).join(""); var sec = ag.closest("section"); if (sec) sec.hidden = !la.length; }
+      fillShowcase();
       var dots = $("#dots");
       if (dots) dots.innerHTML = d.slice(0, 7).map(function (c) { return '<span class="chip">' + esc(c.name) + "</span>"; }).join("");
       var tabs = $("#pv-tabs");

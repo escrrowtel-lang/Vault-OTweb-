@@ -214,7 +214,7 @@ def clear_public_cache():
 
 def public_apps(conn):
     """Active apps (brands). Each app has ONE logo that is shown on every product assigned to it."""
-    return [{"id": a["id"], "name": a["name"], "emoji": a["emoji"], "image": a["image"]}
+    return [{"id": a["id"], "name": a["name"], "emoji": a["emoji"], "image": a["image"], "pinned": a["pinned"]}
             for a in conn.execute("SELECT * FROM apps WHERE active=1 ORDER BY pinned DESC,position,name,id").fetchall()]
 
 
