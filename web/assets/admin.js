@@ -146,7 +146,7 @@
         else if (a === "newcat") C.formModal("New category", catF, {}, save("/api/admin/category", {}));
         else if (a === "editcat") C.formModal("Edit category", catF, cats.filter(function (c) { return c.id === id; })[0], save("/api/admin/category", { id: id }));
         else if (a === "newprod") C.formModal("New product", prodF, { category_id: id }, save("/api/admin/product", {}));
-        else if (a === "editprod") C.formModal("Edit product", prodF, findProd(id), save("/api/admin/product", { id: id }));
+        else if (a === "editprod") { var fp = findProd(id); C.busy(b, function () { return C.api("GET", "/api/admin/product-desc?id=" + id).then(function (d) { var full = {}; for (var k in fp) full[k] = fp[k]; full.description = d.description; C.formModal("Edit product", prodF, full, save("/api/admin/product", { id: id })); }); }); }
         else if (a === "newvar") C.formModal("New plan", varF(findProd(id).mode), {}, save("/api/admin/variation", { product_id: id }));
         else if (a === "editvar") { var fv = findVar(id); C.formModal("Edit plan", varF(fv[1].mode), fv[0], save("/api/admin/variation", { id: id, product_id: fv[1].id })); }
         else if (a === "inv") inventory(id, findVar(id)[0]);

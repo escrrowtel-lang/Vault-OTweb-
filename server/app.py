@@ -335,10 +335,23 @@ def adm_stats(r):
     }
 
 
+@route("GET", "/api/product-desc", "pub")
+def api_product_desc(r):
+    """Full description of one product (the catalog list only carries the first 180 characters, so it stays small over a slow link)."""
+    row = r.conn.execute("SELECT description FROM products WHERE id=? AND active=1", (_int(r.params.get("id")),)).fetchone()
+    return {"description": row["description"] if row else ""}
+
+
+@route("GET", "/api/admin/product-desc", "admin")
+def adm_product_desc(r):
+    row = r.conn.execute("SELECT description FROM products WHERE id=?", (_int(r.params.get("id")),)).fetchone()
+    return {"description": row["description"] if row else ""}
+
+
 @route("GET", "/api/admin/catalog", "admin")
 def adm_catalog(r):
     inv = store.stock_map(r.conn)
-    prods = store._group(r.conn.execute("SELECT * FROM products ORDER BY position,id").fetchall(), "category_id")
+    prods = store._group(r.conn.execute("SELECT id,category_id,name,image,glyph,color,mode,quick_drop,position,active,app_id,pinned,substr(description,1,180) AS description FROM products ORDER BY position,id").fetchall(), "category_id")
     vars_ = store._group(r.conn.execute("SELECT * FROM variations ORDER BY position,id").fetchall(), "product_id")
     out = []
     for c in r.conn.execute("SELECT * FROM categories ORDER BY position,id").fetchall():

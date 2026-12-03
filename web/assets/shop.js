@@ -98,6 +98,7 @@
       '<div class="note" id="note"></div><div class="total"><span>Total</span><b id="tot">$0.00</b></div>' +
       '<button class="btn btn-primary btn-lg" id="buy" style="width:100%"></button></div>');
     var el = m.el;
+    if (p.description && p.description.length >= 180) C.api("GET", "/api/product-desc?id=" + p.id).then(function (d) { var box = $(".desc", el); if (box && d.description) box.textContent = d.description; }).catch(function () {});
     function recalc() {
       if (!sel) return;
       var q = Math.max(sel.min_qty, Math.min(sel.max_qty, parseInt($("#qty", el).value, 10) || 1));
