@@ -153,6 +153,13 @@ def main():
                 t = time.time()
                 n = conn.execute(sql).fetchone()[0]
                 print("%-16s %6d   (%.2fs)" % (label, n, time.time() - t), flush=True)
+            for label, sql in (("products rows", "SELECT id,category_id,name,description,image,glyph,color,mode,app_id,pinned FROM products WHERE active=1"),
+                               ("variations rows", "SELECT id,product_id,name,price,stock,min_qty,max_qty FROM variations WHERE active=1"),
+                               ("inventory groups", "SELECT variation_id, COUNT(*) n FROM inventory WHERE status='available' GROUP BY variation_id"),
+                               ("apps rows", "SELECT * FROM apps WHERE active=1")):
+                t = time.time()
+                rows = conn.execute(sql).fetchall()
+                print("query %-17s %5d rows  %.2fs" % (label, len(rows), time.time() - t), flush=True)
             t = time.time()
             cat = store.public_catalog(conn)
             print("public_catalog: %d categories, %d products, %.2fs" % (len(cat), sum(len(c["products"]) for c in cat), time.time() - t), flush=True)

@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import os
+import threading
 import re
 import secrets
 import time
@@ -202,14 +203,46 @@ def _group(rows, key):
     return d
 
 
-# Shop pages that are the same for everybody are kept in memory for a short time, so visitors get them instantly without touching the database
-# (it is rebuilt from the database by itself: nothing is lost on restart). Anything that changes data calls clear_public_cache().
-PUBLIC_CACHE = {}
+# Shop pages that are the same for everybody are kept in memory, so visitors get them instantly without touching the database
+# (with a far-away database the catalog can take many seconds to build). A page is never thrown away: an old copy is served at once
+# while a fresh one is built in the background, and everything is rebuilt from the database by itself after a restart.
+PUBLIC_CACHE = {}      # path -> (built_at, data, seconds the build took); built_at 0 = a change happened since
 PUBLIC_TTL = 30
+_REFRESHING = set()
+_REFRESH_LOCK = threading.Lock()
 
 
 def clear_public_cache():
-    PUBLIC_CACHE.clear()
+    """Something changed: mark every kept page stale (it is still served until the fresh copy is ready)."""
+    for k, v in list(PUBLIC_CACHE.items()):
+        PUBLIC_CACHE[k] = (0, v[1], v[2])
+
+
+def refresh_public(path, build, connect):
+    """Build one shop page in the background (one build per page at a time)."""
+    import sys
+    with _REFRESH_LOCK:
+        if path in _REFRESHING:
+            return
+        _REFRESHING.add(path)
+
+    def run():
+        conn = None
+        try:
+            conn = connect()
+            t0 = time.time()
+            data = build(conn)
+            PUBLIC_CACHE[path] = (time.time(), data, time.time() - t0)
+        except Exception as e:  # noqa
+            sys.stderr.write("cache refresh %s failed: %r\n" % (path, e))
+        finally:
+            with _REFRESH_LOCK:
+                _REFRESHING.discard(path)
+            try:
+                conn and conn.close()
+            except Exception:  # noqa
+                pass
+    threading.Thread(target=run, daemon=True).start()
 
 
 def public_apps(conn):
@@ -223,8 +256,8 @@ def public_catalog(conn):
     needs = {r["variation_id"] for r in conn.execute("SELECT variation_id FROM supplier_items WHERE needs_email=1").fetchall()}
     inv = stock_map(conn)
     apps = {a["id"]: a for a in conn.execute("SELECT * FROM apps WHERE active=1").fetchall()}
-    prods_by_cat = _group(conn.execute("SELECT * FROM products WHERE active=1 ORDER BY pinned DESC,position,id").fetchall(), "category_id")
-    vars_by_prod = _group(conn.execute("SELECT * FROM variations WHERE active=1 ORDER BY position,price,id").fetchall(), "product_id")
+    prods_by_cat = _group(conn.execute("SELECT id,category_id,name,description,image,glyph,color,mode,app_id,pinned FROM products WHERE active=1 ORDER BY pinned DESC,position,id").fetchall(), "category_id")
+    vars_by_prod = _group(conn.execute("SELECT id,product_id,name,price,stock,min_qty,max_qty FROM variations WHERE active=1 ORDER BY position,price,id").fetchall(), "product_id")
     for c in conn.execute("SELECT * FROM categories WHERE active=1 ORDER BY position,id").fetchall():
         prods = []
         for p in prods_by_cat.get(c["id"], []):
@@ -238,7 +271,7 @@ def public_catalog(conn):
                 app = apps.get(p["app_id"] or 0)
                 # the app's single logo wins over a product's own image, so every product of an app looks the same
                 image = (app["image"] if app and app["image"] else "") or p["image"] or c["image"]
-                prods.append({"id": p["id"], "name": p["name"], "description": p["description"], "image": image,
+                prods.append({"id": p["id"], "name": p["name"], "description": (p["description"] or "")[:700], "image": image,
                               "glyph": p["glyph"], "color": p["color"], "mode": p["mode"], "variations": vs,
                               "app_id": app["id"] if app else 0, "app_name": app["name"] if app else "", "pinned": p["pinned"]})
         if prods:

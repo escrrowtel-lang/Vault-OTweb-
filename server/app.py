@@ -945,8 +945,13 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(body, dict):
                     raise ApiError(400, "A JSON object is required")
             hit = store.PUBLIC_CACHE.get(path) if method == "GET" and level == "pub" and not params else None
-            if hit and time.time() - hit[0] < store.PUBLIC_TTL:
-                return self.send_json(200, hit[1])  # no database connection needed at all
+            if hit and hit[0] == 0 and hit[2] < 3:
+                hit = None  # a change happened and the page builds fast: rebuild it now so the change shows at once
+            if hit:  # an old copy is better than a slow page: serve it at once, rebuild in the background when it is stale
+                if time.time() - hit[0] >= store.PUBLIC_TTL:
+                    store.refresh_public(path, PUBLIC_BUILD[path], connect)
+                return self.send_json(200, hit[1])
+            t_req = time.time()
             conn = connect()
             user = store.user_by_token(conn, self.cookie_token())
             if level in ("user", "admin") and not user:
@@ -958,7 +963,7 @@ class Handler(BaseHTTPRequestHandler):
             if method == "POST":
                 store.clear_public_cache()  # any change (admin edit, purchase, deposit…) shows up immediately
             elif level == "pub" and not params and path in ("/api/catalog", "/api/settings") and not req.set_cookie:
-                store.PUBLIC_CACHE[path] = (time.time(), out)
+                store.PUBLIC_CACHE[path] = (time.time(), out, time.time() - t_req)
             self.send_json(200, out, cookie=req.set_cookie)
         except ApiError as e:
             if not self._body_read:
@@ -1006,8 +1011,21 @@ class Handler(BaseHTTPRequestHandler):
         self.handle_any("POST")
 
 
+class _Q:  # the little bit of a request that a public page builder needs
+    def __init__(self, conn):
+        self.conn, self.user, self.set_cookie = conn, None, None
+
+
+PUBLIC_BUILD = {
+    "/api/catalog": lambda conn: {"categories": store.public_catalog(conn), "apps": store.public_apps(conn)},
+    "/api/settings": lambda conn: api_settings(_Q(conn)),
+}
+
+
 def main():
     db.init()
+    for _p in PUBLIC_BUILD:  # build the shop pages right at start, so the first visitor does not wait
+        store.refresh_public(_p, PUBLIC_BUILD[_p], connect)
     autopay.start()
     fulfil.start()
     host, port = os.environ.get("HOST", "127.0.0.1"), int(os.environ.get("PORT", "8000"))
