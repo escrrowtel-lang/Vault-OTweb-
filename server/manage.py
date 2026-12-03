@@ -143,6 +143,19 @@ def main():
             conn.execute("UPDATE users SET referred_by=NULL WHERE referred_by=?", (uid,))
             conn.execute("DELETE FROM users WHERE id=?", (uid,))
             print("User deleted:", sys.argv[2])
+        elif cmd == "diag":
+            import time
+            import store
+            print("database:", "Postgres (remote)" if os.environ.get("DATABASE_URL") else "SQLite (this machine)", flush=True)
+            for label, sql in (("categories", "SELECT COUNT(*) FROM categories"), ("apps", "SELECT COUNT(*) FROM apps"), ("products", "SELECT COUNT(*) FROM products"),
+                               ("active products", "SELECT COUNT(*) FROM products WHERE active=1"), ("variations", "SELECT COUNT(*) FROM variations"),
+                               ("supplier items", "SELECT COUNT(*) FROM supplier_items")):
+                t = time.time()
+                n = conn.execute(sql).fetchone()[0]
+                print("%-16s %6d   (%.2fs)" % (label, n, time.time() - t), flush=True)
+            t = time.time()
+            cat = store.public_catalog(conn)
+            print("public_catalog: %d categories, %d products, %.2fs" % (len(cat), sum(len(c["products"]) for c in cat), time.time() - t), flush=True)
         elif cmd == "sync-suppliers":
             import time, json
             import suppliers
