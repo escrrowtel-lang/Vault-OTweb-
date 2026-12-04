@@ -1,19 +1,3 @@
-    for attempt in (1, 2, 3, 4):  # a big catalog can be slow to start or the supplier can be busy for a moment: wait and retry before giving up
-        try:
-            status, ctype, body = request(row, path, timeout=240, limit=25_000_000)
-        except ApiError as e:
-            if attempt == 4 or e.status not in (502, 504):
-                raise
-            time.sleep(5 * attempt)
-            continue
-        if status in (429, 502, 503, 504) and attempt < 4:
-            time.sleep(8 * attempt)
-            continue
-        break
-    if status in (429, 502, 503, 504):
-        raise ApiError(400, "The supplier is busy right now (HTTP %d); the products already imported stay and it will try again in a few minutes" % status)
-    if status != 200:
-        raise ApiError(400, "Supplier returned HTTP %d for %s" % (status, path))
 """Supplier (reseller) API credentials, managed from the admin panel.
 
 The API key is stored server-side only. It is never sent back to a browser (only a masked tail),
@@ -449,14 +433,20 @@ def _bulk_pg(conn, row, todo, changed, cats, akeys, have):
 
 
 def import_catalog(conn, row, path, markup_pct, cents_unit, dry=True):
-    for attempt in (1, 2, 3):  # a big catalog can be slow to start or stall once; retry before giving up
+    for attempt in (1, 2, 3, 4):  # a big catalog can be slow to start or the supplier can be busy for a moment: wait and retry before giving up
         try:
             status, ctype, body = request(row, path, timeout=240, limit=25_000_000)
-            break
         except ApiError as e:
-            if attempt == 3 or e.status not in (502, 504):
+            if attempt == 4 or e.status not in (502, 504):
                 raise
-            time.sleep(3)
+            time.sleep(5 * attempt)
+            continue
+        if status in (429, 502, 503, 504) and attempt < 4:
+            time.sleep(8 * attempt)
+            continue
+        break
+    if status in (429, 502, 503, 504):
+        raise ApiError(400, "The supplier is busy right now (HTTP %d); the products already imported stay and it will try again in a few minutes" % status)
     if status != 200:
         raise ApiError(400, "Supplier returned HTTP %d for %s" % (status, path))
     try:
