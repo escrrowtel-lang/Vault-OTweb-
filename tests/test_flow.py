@@ -297,6 +297,22 @@ class Http(unittest.TestCase):
         vid = conn.execute("SELECT id FROM variations WHERE product_id=?", (d2["product_id"],)).fetchone()[0]
         self.assertEqual(self.call("POST", "/api/admin/inventory", {"variation_id": vid, "text": "z:9"}, opener=res)[0], 200)
 
+    def test_support_cannot_read_store_inventory_and_email_markup_rejected(self):
+        app._hits.clear()
+        self.addCleanup(app._hits.clear)   # the login rate limit is per IP and every test shares 127.0.0.1
+        store.create_user(conn, "sec-boss@example.com", "password123", is_admin=1)
+        rid = mk("sec-res@example.com")
+        adm, res = [urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar())) for _ in range(2)]
+        self.call("POST", "/api/auth/login", {"email": "sec-boss@example.com", "password": "password123"}, opener=adm)
+        self.call("POST", "/api/auth/login", {"email": "sec-res@example.com", "password": "password123"}, opener=res)
+        self.call("POST", "/api/admin/user/support", {"id": rid, "on": 1}, opener=adm)
+        c, d = self.call("POST", "/api/staff/quickadd", {"name": "StoreP", "plans": [{"name": "1M", "price": "2", "items": "secret-account:pw"}]}, opener=adm)
+        vid = conn.execute("SELECT id FROM variations WHERE product_id=?", (d["product_id"],)).fetchone()[0]
+        got = self.call("GET", "/api/admin/inventory?variation_id=%d" % vid, opener=res)[1]["items"]
+        self.assertTrue(got and all("secret" not in i["content"] for i in got))          # reseller only sees that items exist
+        self.assertIn("secret-account:pw", [i["content"] for i in self.call("GET", "/api/admin/inventory?variation_id=%d" % vid, opener=adm)[1]["items"]])
+        self.assertEqual(self.call("POST", "/api/auth/register", {"name": "x", "email": "<img/src=x/onerror=alert(1)>@a.com", "password": "password123"})[0], 400)
+
     def test_autopay_secrets_from_admin_panel(self):
         import autopay
         store.create_user(conn, "secadm@example.com", "password123", is_admin=1)

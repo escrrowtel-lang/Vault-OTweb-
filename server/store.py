@@ -10,7 +10,7 @@ import time
 import payments
 from db import ApiError, tx, to_cents, get_settings
 
-EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,255}\.[^@\s]{2,}$")
+EMAIL_RE = re.compile(r"^[^@\s<>\"'`]{1,64}@[^@\s<>\"'`]{1,255}\.[^@\s<>\"'`]{2,}$")  # no markup characters in an address
 SESSION_TTL = 30 * 86400
 
 

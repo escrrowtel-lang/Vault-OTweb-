@@ -45,6 +45,9 @@ _hits = {}
 
 def limited(key, limit, window):
     t = time.time()
+    if len(_hits) > 4000:  # forget old visitors so this table cannot grow without end
+        for k in [k for k, v in _hits.items() if not v or v[-1] < t - 3700]:
+            _hits.pop(k, None)
     arr = [x for x in _hits.get(key, []) if x > t - window]
     if len(arr) >= limit:
         _hits[key] = arr
@@ -519,6 +522,8 @@ def quick_add(r):
     is_admin = bool(r.user["is_admin"])
     if not is_admin and not r.user["is_support"]:
         raise ApiError(403, "Support access required")
+    if limited(("quickadd", r.user["id"]), 40, 60):
+        raise ApiError(429, "Too many requests, try again in a minute")
     (name,) = r.need("name")
     name = str(name).strip()[:100]
     plans = b.get("plans")
@@ -566,6 +571,8 @@ def quick_add(r):
 def staff_payout(r):
     if not r.user["is_support"]:
         raise ApiError(403, "Support access required")
+    if limited(("payout", r.user["id"]), 6, 3600):
+        raise ApiError(429, "Too many requests, try again later")
     amount, note = r.need("amount", "note")
     cents = to_cents(amount)
     note = str(note).strip()[:200]
@@ -786,7 +793,13 @@ def adm_inv_list(r):
     if not r.user["is_admin"]:
         _own_variation(r, vid)
     rows = r.conn.execute("SELECT id,content,status,order_id FROM inventory WHERE variation_id=? ORDER BY id DESC LIMIT 500", (vid,)).fetchall()
-    return {"items": [rowdict(x) for x in rows]}
+    items = [rowdict(x) for x in rows]
+    if not r.user["is_admin"]:  # a reseller sees the real content only for their own products, never the store's accounts
+        own = r.conn.execute("SELECT 1 FROM variations v JOIN products p ON p.id=v.product_id WHERE v.id=? AND p.owner_id=?", (vid, r.user["id"])).fetchone()
+        if not own:
+            for it in items:
+                it["content"] = "•••••• (hidden)"
+    return {"items": items}
 
 
 @route("POST", "/api/admin/inventory/delete", "admin")

@@ -23,6 +23,7 @@ chown -R root:root "$APP"
 chmod -R u=rwX,go=rX "$APP"   # files copied from another machine can arrive with tight permissions
 chown -R vault:vault "$DATA"
 chmod 750 "$DATA"
+[ -f /etc/vault-store.env ] && chmod 600 /etc/vault-store.env   # holds the database password and API secrets
 
 cat > /etc/systemd/system/vault-store.service <<UNIT
 [Unit]
