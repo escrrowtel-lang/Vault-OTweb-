@@ -55,6 +55,9 @@ def fake_rpc(logs_to=ME, amount_units=10_0037 * 10 ** 14, block=100, head=120, s
     return call
 
 
+from db import get_settings
+
+
 class Flow(unittest.TestCase):
     def test_auto_purchase_and_stock(self):
         uid = mk("auto@example.com")
@@ -253,6 +256,46 @@ class Http(unittest.TestCase):
         t = self.call("GET", "/api/staff/profile", opener=res)[1]["totals"]
         self.assertEqual((t["paid"], t["balance"]), (5.0, 2.0))
         self.assertEqual(self.call("GET", "/api/staff/profile", opener=buyer_op())[0], 403) if False else None
+
+    def test_support_contacts_autopay_and_quickadd(self):
+        import autopay
+        store.create_user(conn, "qa-boss@example.com", "password123", is_admin=1)
+        rid = mk("qa-res@example.com")
+        adm, res = [urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar())) for _ in range(2)]
+        self.call("POST", "/api/auth/login", {"email": "qa-boss@example.com", "password": "password123"}, opener=adm)
+        self.call("POST", "/api/auth/login", {"email": "qa-res@example.com", "password": "password123"}, opener=res)
+        self.call("POST", "/api/admin/user/support", {"id": rid, "on": 1}, opener=adm)
+        self.assertEqual(self.call("GET", "/api/settings")[1]["contacts"], [])                      # nothing filled -> nothing shown
+        c, d = self.call("POST", "/api/admin/settings", {"support_telegram": "https://t.me/@VaultHelp", "support_whatsapp": "+91 98765-43210"}, opener=adm)
+        self.assertEqual(c, 200)
+        got = {x["kind"]: x for x in self.call("GET", "/api/settings")[1]["contacts"]}
+        self.assertEqual(set(got), {"telegram", "whatsapp"})                                        # only what was set
+        self.assertEqual((got["telegram"]["url"], got["whatsapp"]["url"]), ("https://t.me/VaultHelp", "https://wa.me/919876543210"))
+        self.assertEqual(self.call("POST", "/api/admin/settings", {"support_instagram": "bad name!"}, opener=adm)[0], 400)
+        # saving the mailbox login switches UPI auto-verify on and reports the connection test
+        autopay.test_binance = lambda conn, call=None: (True, "Binance connected")
+        c, d = self.call("POST", "/api/admin/settings", {"imap_host": "127.0.0.1", "imap_user": "a@b.com", "imap_pass": "x" * 16, "binance_api_key": "K" * 10, "binance_api_secret": "S" * 10}, opener=adm)
+        self.assertEqual(c, 200)
+        self.assertFalse(d["mail"]["ok"])
+        self.assertTrue(d["binance"]["ok"])
+        st = get_settings(conn)
+        self.assertEqual((st["upi_auto"], st["binance_auto"]), ("1", "1"))
+        # quick add: product + 2 plans + inventory in an app, by a reseller
+        aid = conn.execute("INSERT INTO apps(name,emoji,position,active,image) VALUES('QuickApp','',0,1,'')").lastrowid
+        body = {"app_id": aid, "name": "Q Prod", "description": "my words", "plans": [
+            {"name": "1M", "price": "3.5", "items": "a:1\nb:2"}, {"name": "1Y", "price": "30", "min_qty": 1, "max_qty": 3, "items": ""}]}
+        self.assertEqual(self.call("POST", "/api/staff/quickadd", {"name": "x", "plans": []}, opener=res)[0], 400)
+        c, d = self.call("POST", "/api/staff/quickadd", body, opener=res)
+        self.assertEqual((c, d["plans"], d["items_added"]), (200, 2, 2))
+        row = conn.execute("SELECT app_id,owner_id,mode,description FROM products WHERE id=?", (d["product_id"],)).fetchone()
+        self.assertEqual(tuple(row), (aid, rid, "auto", "my words"))
+        c, d2 = self.call("POST", "/api/staff/quickadd", dict(body, name="Admin Prod"), opener=adm)                  # admin: store-owned product
+        self.assertEqual(conn.execute("SELECT owner_id FROM products WHERE id=?", (d2["product_id"],)).fetchone()[0], 0)
+        self.assertEqual(self.call("POST", "/api/staff/quickadd", body, opener=urllib.request.build_opener())[0], 401)
+        names = [p["name"] for c in self.call("GET", "/api/admin/catalog", opener=res)[1]["categories"] for p in c["products"]]
+        self.assertIn("Admin Prod", names)                                                                          # reseller still sees the store's products
+        vid = conn.execute("SELECT id FROM variations WHERE product_id=?", (d2["product_id"],)).fetchone()[0]
+        self.assertEqual(self.call("POST", "/api/admin/inventory", {"variation_id": vid, "text": "z:9"}, opener=res)[0], 200)
 
     def test_autopay_secrets_from_admin_panel(self):
         import autopay

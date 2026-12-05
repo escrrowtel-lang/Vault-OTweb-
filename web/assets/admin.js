@@ -90,7 +90,7 @@
   views.catalog = function (el) {
     return C.api("GET", "/api/admin/catalog").then(function (d) {
       var cats = d.categories, apps = d.apps || [];
-      var h = '<div class="bar"><button class="btn btn-primary btn-sm" data-a="newcat">+ Category</button> <button class="btn btn-primary btn-sm" data-a="newapp">+ App</button> <button class="btn btn-ghost btn-sm" data-a="seedapps">Add popular apps (logos included)</button> <button class="btn btn-ghost btn-sm" data-a="autoapps">Put products into their apps</button> <button class="btn btn-ghost btn-sm" data-a="cleanapps">Remove empty apps</button></div>';
+      var h = '<div class="bar"><button class="btn btn-primary btn-sm" data-a="newcat">+ Category</button> <button class="btn btn-primary btn-sm" data-a="newapp">+ App</button> <button class="btn btn-primary btn-sm" data-a="quickadd">⚡ Quick add product</button> <button class="btn btn-ghost btn-sm" data-a="seedapps">Add popular apps (logos included)</button> <button class="btn btn-ghost btn-sm" data-a="autoapps">Put products into their apps</button> <button class="btn btn-ghost btn-sm" data-a="cleanapps">Remove empty apps</button></div>';
       h += '<div class="card" style="margin-bottom:18px"><div class="orow"><h3>Apps</h3></div><p class="muted small">An app (Netflix, Spotify…) has ONE logo. Pick the app inside a product and that logo + name shows on the product everywhere, in categories too.</p>' +
         (apps.length ? '<div class="grid g-cats" style="margin-top:12px">' + apps.map(function (a) {
           return '<div class="card" style="padding:14px"><div class="mhead" style="margin:0">' + C.icon({ image: a.image, name: a.name, glyph: "mono" }, 44) + "<div><b>" + esc(a.name) + "</b>" + (a.pinned ? ' <span class="badge b-in">pinned</span>' : "") + (a.active ? "" : ' <span class="badge b-out">hidden</span>') +
@@ -146,6 +146,7 @@
           if (r.without_app) C.modal("<h3>" + r.without_app + " products have no app yet</h3><p class=\"muted small\">" + r.assigned + " were just placed and " + r.in_apps + " are already inside an app. These names do not mention any app you have. Add an app with that name (+ App) and press this button again, or pick the app inside the product.</p><ul style=\"max-height:46vh;overflow:auto;padding-left:18px\">" + r.examples.map(function (n) { return "<li>" + esc(n) + "</li>"; }).join("") + (r.without_app > r.examples.length ? "<li>…</li>" : "") + "</ul>");
           else reload();
         }); });
+        else if (a === "quickadd") quickAdd();
         else if (a === "newcat") C.formModal("New category", catF, {}, save("/api/admin/category", {}));
         else if (a === "editcat") C.formModal("Edit category", catF, cats.filter(function (c) { return c.id === id; })[0], save("/api/admin/category", { id: id }));
         else if (a === "newprod") C.formModal("New product", prodF, { category_id: id }, save("/api/admin/product", {}));
@@ -182,6 +183,35 @@
     });
     var x = $(".x", m.el), old = x.onclick; x.onclick = function () { old(); reload(); };
   }
+
+  /* ---------- quick add: product in any app + plans + inventory, in one go ---------- */
+  function quickAdd(done) {
+    C.api("GET", "/api/staff/meta").then(function (meta) {
+      var appOpts = '<option value="0">— no app —</option>' + meta.apps.map(function (a) { return '<option value="' + a.id + '">' + esc(a.name) + "</option>"; }).join("");
+      var catOpts = '<option value="0">Auto (same as the app)</option>' + meta.categories.map(function (c) { return '<option value="' + c.id + '">' + esc(c.name) + "</option>"; }).join("");
+      var planRow = '<div class="card inner qa-plan" style="margin-top:10px;padding:12px"><div class="grid" style="grid-template-columns:2fr 1fr 1fr 1fr;gap:8px"><label class="fld"><span>Plan name</span><input class="pn" placeholder="1 Month"></label><label class="fld"><span>Price (USD)</span><input class="pp" type="number" step="0.01"></label><label class="fld"><span>Min qty</span><input class="pmin" type="number" value="1"></label><label class="fld"><span>Max qty</span><input class="pmax" type="number" value="1"></label></div>' +
+        '<label class="fld"><span>Inventory for this plan (one per line: account, link or code)</span><textarea class="pit" rows="3" placeholder="email:password"></textarea></label><button type="button" class="btn btn-ghost btn-sm qa-rm">Remove plan</button></div>';
+      var m = C.modal('<h3>⚡ Quick add product</h3><form class="form" id="qaf"><label class="fld"><span>App (the logo + name will show on this product)</span><select name="app_id">' + appOpts + '</select></label>' +
+        '<label class="fld"><span>Category</span><select name="category_id">' + catOpts + '</select></label><label class="fld"><span>Product name</span><input name="name" required></label>' +
+        '<label class="fld"><span>Description (your own words: how to activate, warranty…)</span><textarea name="description" rows="4"></textarea></label>' +
+        '<div id="qap">' + planRow + '</div><button type="button" class="btn btn-ghost btn-sm" id="qaadd" style="margin-top:10px">+ Add another plan</button><br><br><button class="btn btn-primary" type="submit">Create product</button></form>', { wide: true });
+      var f = $("#qaf", m.el);
+      $("#qaadd", m.el).onclick = function () { $("#qap", m.el).insertAdjacentHTML("beforeend", planRow); };
+      f.onclick = function (e) { var b = e.target.closest(".qa-rm"); if (b && f.querySelectorAll(".qa-plan").length > 1) b.closest(".qa-plan").remove(); };
+      f.onsubmit = function (e) {
+        e.preventDefault();
+        var plans = [].map.call(f.querySelectorAll(".qa-plan"), function (r) {
+          return { name: $(".pn", r).value, price: $(".pp", r).value, min_qty: $(".pmin", r).value, max_qty: $(".pmax", r).value, items: $(".pit", r).value };
+        });
+        C.busy($("button[type=submit]", f), function () {
+          return P("/api/staff/quickadd", { app_id: parseInt(f.elements.app_id.value, 10), category_id: parseInt(f.elements.category_id.value, 10), name: f.elements.name.value, description: f.elements.description.value, plans: plans }).then(function (r) {
+            m.close(); C.toast("Created: " + r.plans + " plan(s), " + r.items_added + " item(s) added" + (r.app ? " in " + r.app : "")); (done || reload)();
+          });
+        });
+      };
+    }).catch(function (x) { C.toast(x.message, true); });
+  }
+
 
   /* ---------- reseller (support) ---------- */
   var stat = function (l, v, hint) { return '<div class="card stat"><small>' + l + "</small><b>" + v + "</b>" + (hint ? '<span class="muted small">' + hint + "</span>" : "") + "</div>"; };
@@ -220,7 +250,7 @@
       var vars = {}, prods = {};
       cats.forEach(function (c) { c.products.forEach(function (p) { if (p.owner_id) { prods[p.id] = p; p.variations.forEach(function (v) { vars[v.id] = [v, p]; }); } }); });
       var ids = Object.keys(prods);
-      var h = '<div class="orow" style="margin-bottom:14px"><h3>My products</h3><button class="btn btn-primary btn-sm" data-a="newprod">+ Product</button></div>';
+      var h = '<div class="orow" style="margin-bottom:14px"><h3>My products</h3><span><button class="btn btn-primary btn-sm" data-a="quickadd">⚡ Quick add</button> <button class="btn btn-ghost btn-sm" data-a="newprod">+ Product</button></span></div>';
       h += '<p class="muted" style="margin-bottom:14px">Add a product, give it plans with prices, then add inventory (accounts / codes, one per line). Delivery is automatic when someone buys.</p>';
       ids.forEach(function (id) {
         var p = prods[id];
@@ -241,7 +271,8 @@
       el.onclick = function (e) {
         var b = e.target.closest("[data-a]"); if (!b) return;
         var a = b.dataset.a, id = parseInt(b.dataset.id, 10);
-        if (a === "newprod") C.formModal("New product", prodF, {}, save("/api/staff/product", {}));
+        if (a === "quickadd") quickAdd();
+        else if (a === "newprod") C.formModal("New product", prodF, {}, save("/api/staff/product", {}));
         else if (a === "editprod") C.busy(b, function () { return C.api("GET", "/api/admin/product-desc?id=" + id).then(function (d) { var full = Object.assign({}, prods[id], { description: d.description }); C.formModal("Edit product", prodF, full, save("/api/staff/product", { id: id })); }); });
         else if (a === "newvar") C.formModal("New plan", varF, {}, save("/api/staff/variation", { product_id: id }));
         else if (a === "editvar") C.formModal("Edit plan", varF, vars[id][0], save("/api/staff/variation", { id: id, product_id: vars[id][1].id }));
@@ -411,14 +442,18 @@
         { k: "usd_inr_rate", label: "USD → INR rate", help: "Used to calculate the INR amount for UPI deposits" },
         { k: "google_client_id", label: "Google sign-in: OAuth Client ID", help: "From Google Cloud Console → Credentials → OAuth client ID (Web). Needs an https domain. Leave empty to hide the Google button." },
         { k: "firebase_api_key", label: "Firebase Web API key (optional)", help: "Firebase console → Project settings → General → Web API key. When set, Google users are also saved in that Firebase project (Authentication → Users), shared with any other site using it." },
-        { k: "upi_auto", label: "UPI auto-verify via email", help: "1 = on, 0 = off. Fill the mailbox details below." },
+        { k: "upi_auto", label: "UPI auto-verify via email", help: "Switches on by itself when you save the mailbox email + app password below. 1 = on, 0 = off." },
         { k: "imap_host", label: "UPI mailbox: IMAP host", help: "Gmail: imap.gmail.com" },
         { k: "imap_user", label: "UPI mailbox: email address", help: "The mailbox that receives your bank / FamPay credit alerts" },
         { k: "imap_pass", label: "UPI mailbox: app password", type: "password", secret: 1, help: "Gmail: turn on 2-step verification, then create an App password. Never your normal password. Leave empty to keep the saved one." },
         { k: "upi_alert_senders", label: "Bank alert sender(s)", help: "Comma-separated, e.g. alerts@yourbank.com or @yourbank.com. Only emails from these senders are trusted" },
         { k: "upi_require_dkim", label: "Require sender DKIM check", help: "1 = accept only emails that pass DKIM (recommended)" },
+        { k: "support_telegram", label: "Support: Telegram username", help: "Only the username, e.g. vaultsupport (a t.me link also works). Leave empty to hide Telegram." },
+        { k: "support_whatsapp", label: "Support: WhatsApp number", help: "With country code, e.g. 919876543210. Leave empty to hide WhatsApp." },
+        { k: "support_instagram", label: "Support: Instagram username", help: "Only the username. Leave empty to hide Instagram." },
+        { k: "support_email", label: "Support: email address", help: "Leave empty to hide email." },
         { k: "binance_id", label: "Binance ID (Pay ID)" },
-        { k: "binance_auto", label: "Binance auto-verify via API", help: "1 = on. Fill the API key and secret below." },
+        { k: "binance_auto", label: "Binance auto-verify via API", help: "Switches on by itself when you save the API key + secret below. 1 = on, 0 = off." },
         { k: "binance_api_key", label: "Binance API key", type: "password", secret: 1, help: "Create a key with only Enable Reading ticked (no trading, no withdrawals). Leave empty to keep the saved one." },
         { k: "binance_api_secret", label: "Binance API secret", type: "password", secret: 1, help: "Leave empty to keep the saved one." },
         { k: "usdt_address", label: "USDT BEP20 wallet address (0x…)", help: "Public address only. Never enter a private key here." },
@@ -429,7 +464,11 @@
         { k: "support_text", label: "Support text (shown on the Support page)", type: "textarea", rows: 3 }, { k: "support_url", label: "Support link (https://… optional)" },
         { k: "site_url", label: "Site URL (used in password-reset emails)", help: "For example https://yourdomain.com. Emails are sent only when SMTP is configured on the server." }];
       el.innerHTML = '<div class="card"><div class="orow"><h3>Settings</h3><button class="btn btn-primary btn-sm" id="es">Edit</button></div><div class="tbl"><table>' + F.map(function (f) { return "<tr><td>" + esc(f.label) + '</td><td class="mono wrapc">' + (f.secret ? (H[f.k] ? '<span class="badge b-in">' + esc(H[f.k]) + "</span>" : '<span class="muted">not set</span>') : (esc(s[f.k]) || '<span class="muted">—</span>')) + "</td></tr>"; }).join("") + "</table></div></div>";
-      $("#es", el).onclick = function () { C.formModal("Settings", F.map(function (f) { return f.secret ? Object.assign({}, f, { ph: H[f.k] ? H[f.k] + " (type to replace)" : "" }) : f; }), s, function (v) { return P("/api/admin/settings", v).then(function () { ok(); reload(); }); }); };
+      $("#es", el).onclick = function () { C.formModal("Settings", F.map(function (f) { return f.secret ? Object.assign({}, f, { ph: H[f.k] ? H[f.k] + " (type to replace)" : "" }) : f; }), s, function (v) { return P("/api/admin/settings", v).then(function (r) {
+        ok();
+        [r.mail, r.binance].forEach(function (t) { if (t) C.toast((t.ok ? "✓ " : "✗ ") + t.message, !t.ok); });
+        reload();
+      }); }); };
     });
   };
 

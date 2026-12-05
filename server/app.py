@@ -95,11 +95,51 @@ def api_settings(r):
         "upi_id": s["upi_id"] if "upi" in en else "", "upi_name": s["upi_name"],
         "binance_id": s["binance_id"] if "binance_id" in en else "",
         "usdt_address": s["usdt_address"] if "usdt_bep20" in en else "",
-        "support_text": s["support_text"], "support_url": s["support_url"],
+        "support_text": s["support_text"], "support_url": s["support_url"], "contacts": _contacts(s),
         "google_client_id": s.get("google_client_id", ""),
         "upi_auto": s["upi_auto"] == "1" and bool(autopay.cfg(s, "imap_user", "IMAP_USER")),
         "binance_auto": s["binance_auto"] == "1" and bool(autopay.cfg(s, "binance_api_key", "BINANCE_API_KEY")),
     }
+
+
+def _contacts(s):
+    """Support contacts the admin filled in -> [{kind,label,value,url}]; empty ones are never shown."""
+    out = []
+    tg = (s.get("support_telegram") or "").strip()
+    if tg:
+        out.append({"kind": "telegram", "label": "Telegram", "value": "@" + tg, "url": "https://t.me/" + tg})
+    wa = (s.get("support_whatsapp") or "").strip()
+    if wa:
+        out.append({"kind": "whatsapp", "label": "WhatsApp", "value": "+" + wa, "url": "https://wa.me/" + wa})
+    ig = (s.get("support_instagram") or "").strip()
+    if ig:
+        out.append({"kind": "instagram", "label": "Instagram", "value": "@" + ig, "url": "https://instagram.com/" + ig})
+    em = (s.get("support_email") or "").strip()
+    if em:
+        out.append({"kind": "email", "label": "Email", "value": em, "url": "mailto:" + em})
+    return out
+
+
+def _clean_contact(k, v):
+    """Accepts a plain handle, @handle or a full link and stores just the handle / number."""
+    if not v:
+        return ""
+    if k == "support_email":
+        if not re.match(r"^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$", v):
+            raise ApiError(400, "Enter a valid support email")
+        return v
+    if k == "support_whatsapp":
+        m = re.search(r"wa\.me/\+?(\d+)", v)
+        d = m.group(1) if m else re.sub(r"[\s+()-]", "", v)
+        if not re.match(r"^\d{7,15}$", d):
+            raise ApiError(400, "WhatsApp number: digits with country code, e.g. 919876543210")
+        return d
+    host = "t.me" if k == "support_telegram" else "instagram.com"
+    m = re.match(r"^(?:https?://)?(?:www\.)?%s/@?([A-Za-z0-9_.]+)/?(?:\?.*)?$" % re.escape(host), v)
+    h = m.group(1) if m else v.lstrip("@")
+    if not re.match(r"^[A-Za-z0-9_.]{3,64}$", h):
+        raise ApiError(400, "Enter just the username, e.g. mystore (no spaces)")
+    return h
 
 
 def _user_json(u):
@@ -358,7 +398,7 @@ def adm_catalog(r):
         cd = rowdict(c)
         cd["products"] = []
         for p in prods.get(c["id"], []):
-            if not r.user["is_admin"] and p["owner_id"] not in (None, r.user["id"]):
+            if not r.user["is_admin"] and p["owner_id"] not in (0, None, r.user["id"]):
                 continue  # support staff never see other resellers' products
             pd = rowdict(p)
             pd["variations"] = []
@@ -388,7 +428,7 @@ def _usd(d):
 
 def _own_variation(r, vid):
     row = r.conn.execute("SELECT p.owner_id FROM variations v JOIN products p ON p.id=v.product_id WHERE v.id=?", (vid,)).fetchone()
-    if not row or row["owner_id"] not in (None, r.user["id"]):  # own products or the store's own (no reseller)
+    if not row or row["owner_id"] not in (0, None, r.user["id"]):  # own products or the store's own (no reseller)
         raise ApiError(403, "You can only manage your own products")
 
 
@@ -469,6 +509,56 @@ def staff_variation(r):
         r.conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock,position,active) VALUES(?,?,?,?,?,0,0,?)",
                        (_int(pid), str(name).strip()[:60], cents, mn, mx, _b(b.get("active", 1))))
     return {"ok": True}
+
+
+@route("POST", "/api/staff/quickadd", "staff")
+def quick_add(r):
+    """One shot for admin and resellers: a product in any app, with its own description, several plans (price + qty) and inventory per plan."""
+    b = r.body
+    is_admin = bool(r.user["is_admin"])
+    if not is_admin and not r.user["is_support"]:
+        raise ApiError(403, "Support access required")
+    (name,) = r.need("name")
+    name = str(name).strip()[:100]
+    plans = b.get("plans")
+    if not isinstance(plans, list) or not plans or len(plans) > 20:
+        raise ApiError(400, "Add at least one plan (up to 20)")
+    app_id = _int(b.get("app_id"))
+    app = r.conn.execute("SELECT id,name FROM apps WHERE id=?", (app_id,)).fetchone() if app_id else None
+    if app_id and not app:
+        raise ApiError(404, "App not found")
+    cat = _int(b.get("category_id"))
+    if not cat:  # not asked: reuse the category the app's other products sit in, else the first one
+        row = r.conn.execute("SELECT category_id FROM products WHERE app_id=? AND category_id IN (SELECT id FROM categories) LIMIT 1", (app_id,)).fetchone() if app_id else None
+        row = row or r.conn.execute("SELECT id AS category_id FROM categories ORDER BY position,id LIMIT 1").fetchone()
+        if not row:
+            raise ApiError(400, "Create a category first")
+        cat = row["category_id"]
+    elif not r.conn.execute("SELECT 1 FROM categories WHERE id=?", (cat,)).fetchone():
+        raise ApiError(404, "Category not found")
+    clean = []
+    for pl in plans:
+        pn, price = str(pl.get("name", "")).strip()[:60], to_cents(pl.get("price"))
+        if not pn or price <= 0:
+            raise ApiError(400, "Every plan needs a name and a price above zero")
+        mn, mx = max(1, _int(pl.get("min_qty"), 1)), max(1, _int(pl.get("max_qty"), 1))
+        if mx < mn:
+            raise ApiError(400, "Max quantity cannot be less than min quantity (%s)" % pn)
+        clean.append((pn, price, mn, mx, [l for l in str(pl.get("items", "")).splitlines() if l.strip()]))
+    owner = 0 if is_admin else r.user["id"]
+    with tx(r.conn):
+        cur = r.conn.execute("INSERT INTO products(category_id,name,description,image,glyph,color,mode,active,app_id,owner_id) VALUES(?,?,?,?,?,?,'auto',?,?,?)",
+                             (cat, name, str(b.get("description", ""))[:4000], _image(b.get("image")), "star", "#0ea5e9", _b(b.get("active", 1)), app_id, owner))
+        pid = cur.lastrowid
+        vids = []
+        for i, (pn, price, mn, mx, _items) in enumerate(clean):
+            vids.append(r.conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock,position,active) VALUES(?,?,?,?,?,0,?,1)", (pid, pn, price, mn, mx, i)).lastrowid)
+    added = 0
+    for vid, c in zip(vids, clean):
+        if c[4]:
+            added += store.add_inventory(r.conn, vid, c[4])["added"]
+    store.audit(r.conn, r.user["id"], "quick_add", "%s (%d plans, %d items)" % (name[:50], len(clean), added))
+    return {"ok": True, "product_id": pid, "plans": len(clean), "items_added": added, "app": app["name"] if app else ""}
 
 
 @route("POST", "/api/staff/payout", "staff")
@@ -1015,13 +1105,33 @@ def adm_settings_set(r):
                     raise ApiError(400, "Invalid sender list (comma-separated, e.g. alerts@bank.com or @bank.com)")
                 if k == "methods_enabled":
                     v = ",".join(x for x in v.split(",") if x in ("upi", "binance_id", "usdt_bep20"))
+                if k in ("support_telegram", "support_email", "support_instagram", "support_whatsapp"):
+                    v = _clean_contact(k, v)
                 if k == "site_url" and v and not re.match(r"^https?://[^\s/]+$", v.rstrip("/")):
                     raise ApiError(400, "Site URL must look like https://example.com")
                 if k in ("bsc_rpc", "support_url") and v and not v.startswith("https://"):
                     raise ApiError(400, "%s must start with https://" % k)
                 r.conn.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (k, v))
         store.audit(r.conn, r.user["id"], "settings_update", ",".join(k for k in r.body if k in allowed and not (k in db.SECRET_SETTINGS and not str(r.body[k]).strip())))
-    return {"ok": True}
+    # saving a login switches that auto-payment on straight away and checks it, so the admin sees at once if it works
+    out = {"ok": True}
+    touched_mail = any(str(r.body.get(k, "")).strip() for k in ("imap_user", "imap_pass"))
+    touched_bin = any(str(r.body.get(k, "")).strip() for k in ("binance_api_key", "binance_api_secret"))
+    if touched_mail or touched_bin:
+        flags = {}
+        if touched_mail:
+            flags["upi_auto"] = "1"
+        if touched_bin:
+            flags["binance_auto"] = "1"
+        with tx(r.conn):
+            for k, v in flags.items():
+                r.conn.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (k, v))
+        if touched_mail:
+            out["mail"] = dict(zip(("ok", "message"), autopay.test_mail(r.conn)))
+        if touched_bin:
+            out["binance"] = dict(zip(("ok", "message"), autopay.test_binance(r.conn)))
+        autopay.WAKE.set()
+    return out
 
 
 @route("POST", "/api/admin/upload", "staff")
