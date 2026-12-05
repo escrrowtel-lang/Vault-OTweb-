@@ -9,8 +9,11 @@ SRC="$(cd "$(dirname "$0")/.." && pwd)"
 APP=/opt/vault-store
 DATA=/var/lib/vault-store
 
-apt-get update -y
-apt-get install -y nginx python3 rsync libpq5
+# apt sirf tab jab koi package missing ho (slow VPS par har update me apt chalana atka deta tha)
+if ! command -v nginx >/dev/null || ! command -v rsync >/dev/null || ! command -v python3 >/dev/null || ! ldconfig -p | grep -q libpq.so.5; then
+  apt-get update -y
+  apt-get install -y nginx python3 rsync libpq5
+fi
 
 id vault >/dev/null 2>&1 || useradd --system --home "$DATA" --shell /usr/sbin/nologin vault
 mkdir -p "$APP" "$DATA/uploads"
