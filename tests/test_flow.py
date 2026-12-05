@@ -186,6 +186,26 @@ class Http(unittest.TestCase):
         except urllib.error.HTTPError as e:
             return e.code, json.loads(e.read().decode())
 
+    def test_support_role(self):
+        store.create_user(conn, "boss2@example.com", "password123", is_admin=1)
+        uid = store.create_user(conn, "helper@example.com", "password123")
+        uid = uid["id"] if isinstance(uid, dict) or hasattr(uid, "keys") else uid
+        adm = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+        sup = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+        self.call("POST", "/api/auth/login", {"email": "boss2@example.com", "password": "password123"}, opener=adm)
+        self.call("POST", "/api/auth/login", {"email": "helper@example.com", "password": "password123"}, opener=sup)
+        self.assertEqual(self.call("GET", "/api/admin/catalog", opener=sup)[0], 403)      # not support yet
+        self.assertEqual(self.call("POST", "/api/admin/user/support", {"id": uid, "on": 1}, opener=adm)[0], 200)
+        self.assertEqual(self.call("GET", "/api/admin/catalog", opener=sup)[0], 200)
+        aid = conn.execute("INSERT INTO apps(name,emoji,position,active,image) VALUES('SupApp','',0,1,'')").lastrowid
+        self.assertEqual(self.call("POST", "/api/admin/app", {"id": aid, "name": "Hacked", "image": ""}, opener=sup)[0], 200)
+        self.assertEqual(conn.execute("SELECT name FROM apps WHERE id=?", (aid,)).fetchone()[0], "SupApp")   # only the picture can change
+        self.assertEqual(self.call("POST", "/api/admin/app", {"name": "NewOne"}, opener=sup)[0], 403)
+        for path in ("/api/admin/users", "/api/admin/stats", "/api/admin/suppliers"):
+            self.assertEqual(self.call("GET", path, opener=sup)[0], 403, path)
+        self.assertEqual(self.call("POST", "/api/admin/app/delete", {"id": aid}, opener=sup)[0], 403)
+        self.assertTrue(self.call("GET", "/api/me", opener=sup)[1]["user"]["is_support"])
+
     def test_autopay_secrets_from_admin_panel(self):
         import autopay
         store.create_user(conn, "secadm@example.com", "password123", is_admin=1)

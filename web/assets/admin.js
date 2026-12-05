@@ -7,12 +7,14 @@
   var ok = function (m) { C.toast(m || "Saved"); };
   var P = function (path, body) { return C.api("POST", path, body); };
 
+  var STAFF = false;  // support staff: only the catalog (app pictures + inventory)
   function shell() {
+    if (STAFF) TABS = [["catalog", "Apps & inventory"]];
     root.innerHTML = '<div class="tabs" id="at" style="margin-bottom:22px">' + TABS.map(function (t) { return '<button class="tab" data-t="' + t[0] + '">' + t[1] + "</button>"; }).join("") + '</div><div id="pane"></div>';
     $("#at").onclick = function (e) { var t = e.target.closest("[data-t]"); if (t) location.hash = t.dataset.t; };
     var show = function () {
-      var t = (location.hash || "#dash").slice(1);
-      if (!views[t]) t = "dash";
+      var t = (location.hash || (STAFF ? "#catalog" : "#dash")).slice(1);
+      if (!views[t] || (STAFF && t !== "catalog")) t = STAFF ? "catalog" : "dash";
       document.querySelectorAll("#at .tab").forEach(function (b) { b.classList.toggle("on", b.dataset.t === t); });
       /* every render gets its own container, so a slow view that finishes late
          can only write into a detached node and never over the current tab */
@@ -109,6 +111,7 @@
       });
       if (!cats.length) h += '<div class="empty">Create a category first, then add products and plans.</div>';
       el.innerHTML = h;
+      if (STAFF) el.querySelectorAll("[data-a]").forEach(function (x) { if (["editapp", "inv"].indexOf(x.dataset.a) < 0) x.remove(); });
       var findProd = function (id) { for (var i = 0; i < cats.length; i++) for (var j = 0; j < cats[i].products.length; j++) if (cats[i].products[j].id === id) return cats[i].products[j]; };
       var findVar = function (id) { for (var i = 0; i < cats.length; i++) for (var j = 0; j < cats[i].products.length; j++) for (var k = 0; k < cats[i].products[j].variations.length; k++) if (cats[i].products[j].variations[k].id === id) return [cats[i].products[j].variations[k], cats[i].products[j]]; };
       var catF = [{ k: "name", label: "Name" }, { k: "image", label: "Category image (used for every product in it that has no own image)", type: "image" }, { k: "position", label: "Sort order (lowest first)", type: "number", def: 0 }, { k: "active", label: "Visible", type: "checkbox", def: 1 }];
@@ -184,14 +187,15 @@
   views.users = function (el) {
     return C.api("GET", "/api/admin/users").then(function (d) {
       el.innerHTML = '<div class="tbl card"><table><tr><th>#</th><th>Email</th><th>Balance</th><th>Joined</th><th></th></tr>' + d.users.map(function (u) {
-        return "<tr><td>" + u.id + "</td><td>" + esc(u.email) + (u.is_admin ? ' <span class="badge b-pre">admin</span>' : "") + (u.blocked ? ' <span class="badge b-out">blocked</span>' : "") + "</td><td>" + money(u.balance) + "</td><td>" + dt(u.created_at) +
-          '</td><td><button class="btn btn-ghost btn-sm" data-a="adj" data-id="' + u.id + '">Adjust balance</button> <button class="btn btn-ghost btn-sm" data-a="rst" data-id="' + u.id + '">Reset link</button> <button class="btn btn-ghost btn-sm" data-a="blk" data-id="' + u.id + '" data-b="' + (u.blocked ? 0 : 1) + '">' + (u.blocked ? "Unblock" : "Block") + "</button></td></tr>";
+        return "<tr><td>" + u.id + "</td><td>" + esc(u.email) + (u.is_admin ? ' <span class="badge b-pre">admin</span>' : "") + (u.is_support ? ' <span class="badge b-in">support</span>' : "") + (u.blocked ? ' <span class="badge b-out">blocked</span>' : "") + "</td><td>" + money(u.balance) + "</td><td>" + dt(u.created_at) +
+          '</td><td><button class="btn btn-ghost btn-sm" data-a="adj" data-id="' + u.id + '">Adjust balance</button> <button class="btn btn-ghost btn-sm" data-a="rst" data-id="' + u.id + '">Reset link</button> <button class="btn btn-ghost btn-sm" data-a="sup" data-id="' + u.id + '" data-on="' + (u.is_support ? 0 : 1) + '">' + (u.is_support ? "Remove support" : "Make support") + '</button> <button class="btn btn-ghost btn-sm" data-a="blk" data-id="' + u.id + '" data-b="' + (u.blocked ? 0 : 1) + '">' + (u.blocked ? "Unblock" : "Block") + "</button></td></tr>";
       }).join("") + "</table></div>";
       el.onclick = function (e) {
         var b = e.target.closest("[data-a]"); if (!b) return;
         var id = parseInt(b.dataset.id, 10);
         if (b.dataset.a === "adj") C.formModal("Adjust balance", [{ k: "amount", label: "Amount in USD (+ to add, − to deduct)", type: "number", step: "0.01" }, { k: "reason", label: "Reason", def: "adjust" }], {}, function (v) { return P("/api/admin/user/adjust", { id: id, amount: v.amount, reason: v.reason }).then(function () { ok(); reload(); }); });
         else if (b.dataset.a === "rst") P("/api/admin/user/reset-link", { id: id }).then(function (d) { C.formModal("Password reset link", [{ k: "l", label: "Send this link to " + d.email + " (valid for " + d.valid_minutes + " minutes, single use)" }], { l: location.origin + d.path }, function () { return Promise.resolve(); }); }).catch(function (x) { C.toast(x.message, true); });
+        else if (b.dataset.a === "sup") P("/api/admin/user/support", { id: id, on: parseInt(b.dataset.on, 10) }).then(function () { ok(); reload(); }).catch(function (x) { C.toast(x.message, true); });
         else P("/api/admin/user/block", { id: id, blocked: parseInt(b.dataset.b, 10) }).then(function () { ok(); reload(); }).catch(function (x) { C.toast(x.message, true); });
       };
     });
@@ -342,7 +346,8 @@
 
   C.me().then(function (u) {
     if (!u) { location.href = "account.html?next=admin.html"; return; }
-    if (!u.is_admin) { root.innerHTML = '<div class="empty">This page is for administrators only.</div>'; return; }
+    if (!u.is_admin && !u.is_support) { root.innerHTML = '<div class="empty">This page is for administrators only.</div>'; return; }
+    STAFF = !u.is_admin;
     shell();
   });
 })();

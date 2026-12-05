@@ -152,7 +152,8 @@ def request(row, path, timeout=10, limit=200_000, method="GET", body=None, extra
     except urllib.error.HTTPError as e:
         return e.code, e.headers.get("Content-Type", ""), e.read(20_000).decode("utf-8", "replace")
     except (urllib.error.URLError, OSError) as e:
-        raise ApiError(502, "Could not reach the supplier: %s" % type(e).__name__)
+        why = str(getattr(e, "reason", "") or e)[:80]  # e.g. "[Errno -3] Temporary failure in name resolution" tells network trouble from a bad address
+        raise ApiError(502, "Could not reach the supplier: %s (%s)" % (type(e).__name__, why))
 
 
 def test(row, path):

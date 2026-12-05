@@ -103,7 +103,7 @@ def api_settings(r):
 
 
 def _user_json(u):
-    return {"id": u["id"], "email": u["email"], "name": u["name"], "is_admin": bool(u["is_admin"]),
+    return {"id": u["id"], "email": u["email"], "name": u["name"], "is_admin": bool(u["is_admin"]), "is_support": bool(u["is_support"]),
             "balance": u["balance"] / 100, "ref_code": u["ref_code"], "created_at": u["created_at"]}
 
 
@@ -342,13 +342,13 @@ def api_product_desc(r):
     return {"description": row["description"] if row else ""}
 
 
-@route("GET", "/api/admin/product-desc", "admin")
+@route("GET", "/api/admin/product-desc", "staff")
 def adm_product_desc(r):
     row = r.conn.execute("SELECT description FROM products WHERE id=?", (_int(r.params.get("id")),)).fetchone()
     return {"description": row["description"] if row else ""}
 
 
-@route("GET", "/api/admin/catalog", "admin")
+@route("GET", "/api/admin/catalog", "staff")
 def adm_catalog(r):
     inv = store.stock_map(r.conn)
     prods = store._group(r.conn.execute("SELECT id,category_id,name,image,glyph,color,mode,quick_drop,position,active,app_id,pinned,substr(description,1,180) AS description FROM products ORDER BY position,id").fetchall(), "category_id")
@@ -414,11 +414,17 @@ def adm_category(r):
     return {"ok": True}
 
 
-@route("POST", "/api/admin/app", "admin")
+@route("POST", "/api/admin/app", "staff")
 def adm_app(r):
     """Create or edit an app (brand). One logo here is shown on all of its products."""
-    (name,) = r.need("name")
     b = r.body
+    if not r.user["is_admin"]:  # support staff: only the picture of an existing app
+        if not b.get("id"):
+            raise ApiError(403, "Support can only change the picture of an existing app")
+        r.conn.execute("UPDATE apps SET image=? WHERE id=?", (_image(b.get("image")), _int(b["id"])))
+        store.audit(r.conn, r.user["id"], "app_image", "app #%s (support)" % _int(b["id"]))
+        return {"ok": True}
+    (name,) = r.need("name")
     if not str(name).strip():
         raise ApiError(400, "Name is required")
     vals = (str(name).strip()[:60], str(b.get("emoji", ""))[:8], _int(b.get("position")), _b(b.get("active", 1)), _image(b.get("image")), _b(b.get("pinned")))
@@ -509,13 +515,15 @@ def adm_variation(r):
     return {"ok": True}
 
 
-@route("POST", "/api/admin/inventory", "admin")
+@route("POST", "/api/admin/inventory", "staff")
 def adm_inv_add(r):
     vid, text = r.need("variation_id", "text")
+    if not r.user["is_admin"]:
+        store.audit(r.conn, r.user["id"], "inventory_add", "variation #%s (support)" % _int(vid))
     return store.add_inventory(r.conn, _int(vid), str(text).splitlines())
 
 
-@route("GET", "/api/admin/inventory", "admin")
+@route("GET", "/api/admin/inventory", "staff")
 def adm_inv_list(r):
     vid = _int(r.params.get("variation_id"))
     rows = r.conn.execute("SELECT id,content,status,order_id FROM inventory WHERE variation_id=? ORDER BY id DESC LIMIT 500", (vid,)).fetchall()
@@ -588,7 +596,7 @@ def adm_decide(r):
 
 @route("GET", "/api/admin/users", "admin")
 def adm_users(r):
-    rows = r.conn.execute("SELECT id,email,name,is_admin,blocked,balance,created_at FROM users ORDER BY id DESC LIMIT 500").fetchall()
+    rows = r.conn.execute("SELECT id,email,name,is_admin,is_support,blocked,balance,created_at FROM users ORDER BY id DESC LIMIT 500").fetchall()
     return {"users": money(rows, ["balance"])}
 
 
@@ -627,6 +635,20 @@ def adm_reset_link(r):
 def adm_audit(r):
     rows = r.conn.execute("SELECT a.id,a.action,a.detail,a.created_at,u.email AS admin FROM audit a LEFT JOIN users u ON u.id=a.admin_id ORDER BY a.id DESC LIMIT 200").fetchall()
     return {"audit": [dict(x) for x in rows]}
+
+
+@route("POST", "/api/admin/user/support", "admin")
+def adm_support(r):
+    """Make a user a support staff member (can set app pictures and add inventory, nothing else) or take it away."""
+    uid, on = r.need("id", "on")
+    u = r.conn.execute("SELECT id,is_admin FROM users WHERE id=?", (_int(uid),)).fetchone()
+    if not u:
+        raise ApiError(404, "User not found")
+    if u["is_admin"]:
+        raise ApiError(400, "This user is already an administrator")
+    r.conn.execute("UPDATE users SET is_support=? WHERE id=?", (_b(on), u["id"]))
+    store.audit(r.conn, r.user["id"], "support_on" if _b(on) else "support_off", "user #%s" % u["id"])
+    return {"ok": True}
 
 
 @route("POST", "/api/admin/user/block", "admin")
@@ -834,7 +856,7 @@ def adm_settings_set(r):
     return {"ok": True}
 
 
-@route("POST", "/api/admin/upload", "admin")
+@route("POST", "/api/admin/upload", "staff")
 def adm_upload(r):
     (data,) = r.need("data")
     try:
@@ -967,10 +989,12 @@ class Handler(BaseHTTPRequestHandler):
             t_req = time.time()
             conn = connect()
             user = store.user_by_token(conn, self.cookie_token())
-            if level in ("user", "admin") and not user:
+            if level in ("user", "admin", "staff") and not user:
                 raise ApiError(401, "Please sign in first")
             if level == "admin" and not user["is_admin"]:
                 raise ApiError(403, "Administrator access required")
+            if level == "staff" and not (user["is_admin"] or user["is_support"]):
+                raise ApiError(403, "Administrator or support access required")
             req = Req(self, params, body, user, conn, self.client_ip())
             out = fn(req)
             if method == "POST":

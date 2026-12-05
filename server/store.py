@@ -292,6 +292,7 @@ APP_ALIASES.update({
     "chatgpt": ["openai", "gpt", "codex", "chat gpt", "sora"], "gemini": ["google ai", "veo", "gemini ultra", "gemini pro", "antigravity", "google one"],
     "claude": ["anthropic"], "adobe": ["photoshop", "adobe express", "firefox express", "lightroom", "premiere", "acrobat"], "capcut": ["cap cut"],
     "perplexity": ["perplexity pro"], "grok": ["supergrok", "x premium"], "canva": ["canva pro"], "midjourney": ["mid journey"],
+    "microsoft 365": ["office 365", "office365", "microsoft office", "ms office", "m365", "ms365", "ms 365"],
     "duolingo": ["duolingo super", "duo"], "spotify": ["spotify premium"], "youtube premium": ["youtube", "yt premium", "yt"],
 })
 
@@ -303,6 +304,10 @@ EXTRA_BRANDS = {
     "Cursor": [], "Windsurf": [], "Lovable": [], "GitHub Copilot": ["github copilot", "github"], "Quillbot": [], "Turnitin": [], "Semrush": [], "Ahrefs": [],
     "Envato": [], "Freepik": [], "PicsArt": ["picsart"], "Alight Motion": [], "Udacity": [], "Pluralsight": [], "Mubi": [], "Vimeo": [], "Dropbox": [],
     "Google One": [], "OneDrive": [], "Office 365": [], "Windows": ["windows key", "windows 11", "windows 10"], "Kaspersky": [], "McAfee": [], "Norton": [],
+    "Higgsfield": [], "Artlist": [], "OpenArt": ["open art", "openart"], "LarAI": ["lar ai", "larai"], "Muse AI": ["muse"], "eSIM": ["esim"], "Amazon": ["amazon account"],
+    "Krea": [], "Leonardo AI": ["leonardo"], "Runway": [], "Pika": [], "Kling": [], "Luma": [], "Suno": [], "Udio": [], "Hailuo": [], "PixVerse": [], "Vidu": [],
+    "HeyGen": [], "Synthesia": [], "Descript": [], "VEED": [], "Gamma": [], "Poe": [], "Character AI": ["character ai"], "Jasper": [], "Writesonic": [],
+    "Speechify": [], "Murf": [], "Otter": [], "Fireflies": [], "Wondershare": [], "Filmora": [], "Cutout Pro": ["cutout"], "Remini": [], "Lensa": [],
     "IPVanish": [], "PIA VPN": ["pia"], "CyberGhost": [], "Hotspot Shield": [], "Tunnelbear": [], "V2Ray": ["v2ray"], "Proxy": ["proxy", "proxies"],
 }
 
