@@ -795,3 +795,7 @@ a.app-float{text-decoration:none}a.app-float[hidden]{display:none}
 .nav nav{margin-left:0}
 .burger{margin-left:0}
 @media(max-width:820px){.curseg button{padding:6px 9px;font-size:12px}.nav .wrap{gap:10px}}
+
+/* intro: page stays hidden until the intro overlay is on screen */
+html.intro-pending{background:#02060f}
+html.intro-pending body>*:not(.intro){visibility:hidden}

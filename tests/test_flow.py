@@ -621,6 +621,33 @@ class AutoPay(unittest.TestCase):
         d2 = store.create_deposit(conn, uid, "upi", "5.00", "999999999992")
         self.assertTrue(self.ap.try_match_deposit(conn, "upi", "999999999992"))
 
+    def test_no_double_credit(self):
+        import threading
+        u1, d1 = self._dep("dc1@example.com", "5.00", "888888888881")
+        u2 = mk("dc2@example.com")
+        with self.assertRaises(ApiError):                                     # same UTR from a second user is refused
+            store.create_deposit(conn, u2, "upi", "5.00", "888888888881")
+        self.ap.record_incoming(conn, "upi", "888888888881", 50000, "INR")
+        res = []
+        def work():
+            c = db.connect()                                                  # each worker has its own connection, like the real server
+            try:
+                res.append(self.ap.match_incoming(c, "upi", "888888888881"))
+            finally:
+                c.close()
+        ts = [threading.Thread(target=work) for _ in range(4)]
+        [t.start() for t in ts]; [t.join() for t in ts]
+        self.assertEqual(res.count(True), 1)                                  # approved exactly once
+        self.assertEqual(conn.execute("SELECT balance FROM users WHERE id=?", (u1,)).fetchone()["balance"], 500)
+        self.assertFalse(self.ap.record_incoming(conn, "upi", "888888888881", 50000, "INR"))   # the same email again is ignored
+        with self.assertRaises(ApiError):                                     # an approved UTR can never be submitted again
+            store.create_deposit(conn, u2, "upi", "5.00", "888888888881")
+
+    def test_famapp_style_email(self):
+        txt = "You received \u20b9160.0 in your FamX account Hey Raj, You have successfully received \u20b9160.0 from ANKIT Transaction ID: FMPIB7120177386 Updated Balance: \u20b9188.77"
+        self.assertIsNone(self.ap.parse_alert(txt))                           # no 12-digit UTR in it -> never guessed
+        self.assertEqual(self.ap.parse_alert(txt + " UPI Ref No: 412345678901"), (16000, "412345678901"))
+
     def test_sender_and_dkim(self):
         import email as em
         ok = em.message_from_string("From: Bank <alerts@bank.example>\nAuthentication-Results: mx; dkim=pass\n\nx")

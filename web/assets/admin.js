@@ -463,14 +463,44 @@
         { k: "referral_reward", label: "Referral reward (USD)" },
         { k: "support_text", label: "Support text (shown on the Support page)", type: "textarea", rows: 3 }, { k: "support_url", label: "Support link (https://… optional)" },
         { k: "site_url", label: "Site URL (used in password-reset emails)", help: "For example https://yourdomain.com. Emails are sent only when SMTP is configured on the server." }];
-      el.innerHTML = '<div class="card"><div class="orow"><h3>Settings</h3><button class="btn btn-primary btn-sm" id="es">Edit</button></div><div class="tbl"><table>' + F.map(function (f) { return "<tr><td>" + esc(f.label) + '</td><td class="mono wrapc">' + (f.secret ? (H[f.k] ? '<span class="badge b-in">' + esc(H[f.k]) + "</span>" : '<span class="muted">not set</span>') : (esc(s[f.k]) || '<span class="muted">—</span>')) + "</td></tr>"; }).join("") + "</table></div></div>";
+      el.innerHTML = '<div class="card" id="apstat" style="margin-bottom:18px"><h3>Auto-payment status</h3><div class="skeleton" style="height:60px"></div></div><div class="card"><div class="orow"><h3>Settings</h3><button class="btn btn-primary btn-sm" id="es">Edit</button></div><div class="tbl"><table>' + F.map(function (f) { return "<tr><td>" + esc(f.label) + '</td><td class="mono wrapc">' + (f.secret ? (H[f.k] ? '<span class="badge b-in">' + esc(H[f.k]) + "</span>" : '<span class="muted">not set</span>') : (esc(s[f.k]) || '<span class="muted">—</span>')) + "</td></tr>"; }).join("") + "</table></div></div>";
       $("#es", el).onclick = function () { C.formModal("Settings", F.map(function (f) { return f.secret ? Object.assign({}, f, { ph: H[f.k] ? H[f.k] + " (type to replace)" : "" }) : f; }), s, function (v) { return P("/api/admin/settings", v).then(function (r) {
         ok();
         [r.mail, r.binance].forEach(function (t) { if (t) C.toast((t.ok ? "✓ " : "✗ ") + t.message, !t.ok); });
         reload();
       }); }); };
+      autopayStatus($("#apstat", el));
     });
   };
+
+  function autopayStatus(box) {
+    var ago = function (t, now) { if (!t) return "not yet"; var d = Math.max(0, now - t); return d < 90 ? d + "s ago" : Math.round(d / 60) + " min ago"; };
+    var line = function (name, on, configured, st, now, at, chk) {
+      var badge, hint = "";
+      if (!configured) badge = '<span class="badge b-out">not set up</span>';
+      else if (chk) { badge = chk.ok ? '<span class="badge b-in">✓ Connected</span>' : '<span class="badge b-out">✗ Failed</span>'; hint = esc(chk.message); }
+      else if (!on) badge = '<span class="badge b-low">saved, switched off</span>';
+      else if (/^ok/.test(st || "")) badge = '<span class="badge b-in">✓ Active</span>', hint = "last checked " + ago(at, now);
+      else if (st) badge = '<span class="badge b-out">✗ Problem</span>', hint = esc(st.replace(/^error:\s*/, ""));
+      else badge = '<span class="badge b-low">starting…</span>';
+      return '<tr><td><b>' + name + "</b></td><td>" + badge + '</td><td class="wrapc">' + hint + "</td></tr>";
+    };
+    var load = function (chk) {
+      C.api("GET", "/api/admin/autopay").then(function (a) {
+        var s = a.status || {};
+        var warn = a.mail_on && !a.senders_set ? '<div class="note" style="margin-top:12px">⚠ “Bank alert sender(s)” is empty, so every payment email is ignored. Add the sender address (for FamPay: the address on the alert email).</div>' : "";
+        box.innerHTML = '<div class="orow"><h3>Auto-payment status</h3><button class="btn btn-primary btn-sm" id="apchk">Check now</button></div><div class="tbl"><table>' +
+          line("UPI email", a.mail_on, a.mail_env, s.mail, a.now, s.at, chk && chk.mail) + line("Binance", a.binance_on, a.binance_env, s.binance, a.now, s.at, chk && chk.binance) + "</table></div>" + warn +
+          '<details style="margin-top:12px"><summary>Test an alert email</summary><p class="muted small">Paste the text of a payment email. It shows the amount and UTR the system would read.</p><textarea id="aptxt" rows="4" style="width:100%"></textarea><button class="btn btn-ghost btn-sm" id="apparse" style="margin-top:8px">Read it</button> <span id="apres" class="muted"></span></details>';
+        $("#apchk", box).onclick = function () { C.busy(this, function () { return P("/api/admin/autopay/check", {}).then(function (r) { load(r); }); }); };
+        $("#apparse", box).onclick = function () {
+          P("/api/admin/autopay/test-parse", { text: $("#aptxt", box).value }).then(function (r) { $("#apres", box).textContent = r.ok ? "✓ Amount ₹" + r.amount_inr + " · UTR " + r.utr : "✗ Could not find a credit amount and a 12-digit UTR"; }).catch(function (x) { C.toast(x.message, true); });
+        };
+      }).catch(function (x) { box.innerHTML = '<div class="empty">' + esc(x.message) + "</div>"; });
+    };
+    load(null);
+  }
+
 
   C.me().then(function (u) {
     if (!u) { location.href = "account.html?next=admin.html"; return; }

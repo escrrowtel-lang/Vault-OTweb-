@@ -1074,7 +1074,22 @@ def adm_autopay(r):
     ok = lambda *p: all(autopay.cfg(st, a, b) for a, b in p)
     return {"mail_env": ok(("imap_host", "IMAP_HOST"), ("imap_user", "IMAP_USER"), ("imap_pass", "IMAP_PASS")),
             "binance_env": ok(("binance_api_key", "BINANCE_API_KEY"), ("binance_api_secret", "BINANCE_API_SECRET")),
-            "status": autopay.STATUS}
+            "mail_on": st.get("upi_auto") == "1", "binance_on": st.get("binance_auto") == "1",
+            "senders_set": bool((st.get("upi_alert_senders") or "").strip()),
+            "status": autopay.STATUS, "now": int(time.time())}
+
+
+@route("POST", "/api/admin/autopay/check", "admin")
+def adm_autopay_check(r):
+    """'Check now': really logs in to the mailbox / Binance and reports, then asks the poller to run straight away."""
+    out = {}
+    st = get_settings(r.conn)
+    if autopay.cfg(st, "imap_user", "IMAP_USER"):
+        out["mail"] = dict(zip(("ok", "message"), autopay.test_mail(r.conn)))
+    if autopay.cfg(st, "binance_api_key", "BINANCE_API_KEY"):
+        out["binance"] = dict(zip(("ok", "message"), autopay.test_binance(r.conn)))
+    autopay.WAKE.set()
+    return out
 
 
 @route("POST", "/api/admin/autopay/test-parse", "admin")
