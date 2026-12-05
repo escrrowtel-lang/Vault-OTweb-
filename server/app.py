@@ -4,6 +4,7 @@ Run:  python3 server/app.py            (default 127.0.0.1:8000)
 Env:  VAULT_DB, VAULT_UPLOADS, PORT, HOST
 """
 import base64
+import gzip
 import json
 import mimetypes
 import os
@@ -1155,6 +1156,7 @@ def adm_upload(r):
 
 
 # ============================================================ server
+_GZ = {}
 CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; script-src 'self' https://accounts.google.com/gsi/client; "
        "connect-src 'self' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; "
        "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
@@ -1305,8 +1307,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(404, {"error": "Not found"})
         with open(full, "rb") as f:
             data = f.read()
+        gz = False
+        if len(data) > 1200 and (ctype.startswith("text/") or ctype.endswith("javascript") or ctype.endswith("json") or ctype.endswith("svg+xml")) \
+                and "gzip" in (self.headers.get("Accept-Encoding") or ""):
+            key = (full, os.path.getmtime(full))   # compressed once, reused: far fewer bytes over the slow VPS link
+            if key not in _GZ:
+                _GZ[key] = gzip.compress(data, 6)
+            data, gz = _GZ[key], True
         self.send_response(200)
         self.send_header("Content-Type", ctype + ("; charset=utf-8" if ctype.startswith("text/") or ctype.endswith("javascript") else ""))
+        if gz:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cache-Control", "public, max-age=300")
