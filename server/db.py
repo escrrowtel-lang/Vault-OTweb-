@@ -57,6 +57,14 @@ CREATE TABLE IF NOT EXISTS categories(
   active INTEGER NOT NULL DEFAULT 1,
   image TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS apps(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  emoji TEXT NOT NULL DEFAULT '',
+  position INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  image TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS products(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   category_id INTEGER NOT NULL REFERENCES categories(id),
@@ -210,6 +218,17 @@ CREATE TABLE IF NOT EXISTS password_resets(
   user_id INTEGER NOT NULL REFERENCES users(id),
   expires_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS payouts(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id INTEGER NOT NULL,
+  amount INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'requested',
+  admin_note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  paid_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS payouts_owner ON payouts(owner_id, id);
 CREATE TABLE IF NOT EXISTS audit(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   admin_id INTEGER,
@@ -236,6 +255,10 @@ DEFAULT_SETTINGS = {
     "referral_reward": "0.10",
     "support_text": "",
     "support_url": "",
+    "support_telegram": "",
+    "support_email": "",
+    "support_instagram": "",
+    "support_whatsapp": "",
     "site_url": "",
     "upi_auto": "0",
     "imap_host": "imap.gmail.com",
@@ -330,6 +353,17 @@ MIGRATIONS = [("suppliers", "kind", "TEXT NOT NULL DEFAULT 'generic'"), ("suppli
               ("suppliers", "markup", "TEXT NOT NULL DEFAULT '20'"), ("suppliers", "cents", "INTEGER NOT NULL DEFAULT 0"),
               ("suppliers", "auto_sync", "INTEGER NOT NULL DEFAULT 0"), ("supplier_items", "needs_email", "INTEGER NOT NULL DEFAULT 0"),
               ("categories", "image", "TEXT NOT NULL DEFAULT ''"),
+              ("products", "app_id", "INTEGER NOT NULL DEFAULT 0"),
+              ("products", "pinned", "INTEGER NOT NULL DEFAULT 0"),
+              ("users", "is_support", "INTEGER NOT NULL DEFAULT 0"),
+              ("users", "reseller_cut", "INTEGER NOT NULL DEFAULT 20"),
+              ("products", "owner_id", "INTEGER NOT NULL DEFAULT 0"),
+              ("orders", "owner_id", "INTEGER NOT NULL DEFAULT 0"),
+              ("orders", "owner_earn", "INTEGER NOT NULL DEFAULT 0"),
+              ("apps", "pinned", "INTEGER NOT NULL DEFAULT 0"),
+              ("suppliers", "rate", "TEXT NOT NULL DEFAULT ''"),
+              ("suppliers", "sync_note", "TEXT NOT NULL DEFAULT ''"),
+              ("suppliers", "synced_at", "INTEGER NOT NULL DEFAULT 0"),
               ("users", "google_sub", "TEXT NOT NULL DEFAULT ''")]
 
 

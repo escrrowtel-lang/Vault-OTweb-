@@ -7,7 +7,15 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   };
-  var money = function (n) { return "$" + Number(n).toFixed(2); };
+  /* Prices are stored in USD. A visitor can switch the whole site to INR (header button); the rate comes from the admin setting. */
+  var ls = function (k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} };
+  var usd = function (n) { return "$" + Number(n).toFixed(2); };
+  var curr = function () { return ls("vs_cur") === "INR" ? "INR" : "USD"; };
+  var rate = function () { return parseFloat(ls("vs_rate")) || 100; };
+  var money = function (n) {
+    if (curr() === "USD") return usd(n);
+    return "₹" + (Number(n) * rate()).toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  };
 
   /* ---------- API ---------- */
   function api(method, path, body) {
@@ -224,7 +232,7 @@
     var here = location.pathname.split("/").pop() || "index.html";
     var items = [["index.html", "⌂", "Home"], ["plans.html", "▦", "Shop"], ["#search", "⌕", "Search"], [user ? "account.html#wallet" : "account.html", "◎", user ? money(user.balance) : "Wallet"], ["account.html", user ? "☺" : "→", user ? "Account" : "Login"]];
     return '<nav class="tabbar" aria-label="Quick navigation">' + items.map(function (x) {
-      var on = x[0].split("#")[0] === here && x[0] !== "#search" && !(x[2] === "Wallet" || /^\$/.test(x[2]));
+      var on = x[0].split("#")[0] === here && x[0] !== "#search" && !(x[2] === "Wallet" || /^[$₹]/.test(x[2]));
       return '<a href="' + x[0] + '"' + (x[0] === "#search" ? ' data-qs="1"' : "") + (on ? ' class="on"' : "") + "><i>" + x[1] + "</i><span>" + esc(x[2]) + "</span></a>";
     }).join("") + "</nav>";
   }
@@ -233,7 +241,7 @@
     var h = '<header class="nav"><div class="wrap"><a class="logo" href="index.html"><img src="assets/logo.png" alt="" width="34" height="34"><span id="brand-name">' + esc(S.BRAND) + "</span></a>" +
       '<button class="burger" aria-label="Menu" id="burger">☰</button><nav id="menu">' +
       nav.map(function (l) { return '<a href="' + l[0] + '"' + (path === l[0] ? ' class="on"' : "") + ">" + l[1] + "</a>"; }).join("") +
-      (user ? "" : '<a class="btn btn-primary btn-sm" href="account.html">Login / Sign up</a>') + '<button class="theme-toggle" id="qsBtn" type="button" aria-label="Quick search" title="Search (press /)">⌕</button><button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle dark mode" title="Light / dark">☾</button>' + (user ? profileMenu(user) : "") + '</nav></div></header>';
+      (user ? "" : '<a class="btn btn-primary btn-sm" href="account.html">Login / Sign up</a>') + '<button class="theme-toggle cur-toggle" id="curBtn" type="button" aria-label="Switch currency" title="Show prices in $ or ₹">' + (curr() === "INR" ? "₹" : "$") + '</button><button class="theme-toggle" id="qsBtn" type="button" aria-label="Quick search" title="Search (press /)">⌕</button><button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle dark mode" title="Light / dark">☾</button>' + (user ? profileMenu(user) : "") + '</nav></div></header>';
     var el = $("#site-header"); if (el) el.outerHTML = h;
     var pb = $("#pmBtn"), pmenu = $("#pmMenu");
     if (pb && pmenu) {
@@ -257,6 +265,7 @@
       if (dark) document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", "dark");
       try { localStorage.setItem("vs_theme", dark ? "light" : "dark"); } catch (e) {}
     };
+    var cb = $("#curBtn"); if (cb) cb.onclick = function () { ls("vs_cur", curr() === "INR" ? "USD" : "INR"); location.reload(); };
     var b = $("#burger"); if (b) b.onclick = function () { $("#menu").classList.toggle("open"); };
   }
   function renderFooter() {
@@ -270,8 +279,9 @@
   }
   var ready = me().then(function (u) { renderHeader(u); renderFooter(); return u; });
   api("GET", "/api/settings").then(function (s) {
+    if (s.usd_inr_rate && parseFloat(s.usd_inr_rate) > 0) ls("vs_rate", String(parseFloat(s.usd_inr_rate)));
     if (s.store_name) { S.BRAND = s.store_name; document.querySelectorAll(".logo").forEach(function (l) { var n = l.querySelector("#brand-name"); if (n) n.textContent = s.store_name; }); }
   }).catch(function () {});
 
-  window.Core = { $: $, esc: esc, money: money, api: api, me: me, icon: icon, glyphs: Object.keys(G).concat(["mono"]), toast: toast, modal: modal, authModal: authModal, copy: copy, busy: busy, formModal: formModal, ready: ready };
+  window.Core = { $: $, esc: esc, money: money, usd: usd, curr: curr, api: api, me: me, icon: icon, glyphs: Object.keys(G).concat(["mono"]), toast: toast, modal: modal, authModal: authModal, copy: copy, busy: busy, formModal: formModal, ready: ready };
 })();

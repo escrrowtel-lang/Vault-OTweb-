@@ -1,6 +1,8 @@
 """Business logic: wallet, orders, inventory, deposits, referral."""
 import hashlib
 import hmac
+import os
+import threading
 import re
 import secrets
 import time
@@ -201,12 +203,61 @@ def _group(rows, key):
     return d
 
 
+# Shop pages that are the same for everybody are kept in memory, so visitors get them instantly without touching the database
+# (with a far-away database the catalog can take many seconds to build). A page is never thrown away: an old copy is served at once
+# while a fresh one is built in the background, and everything is rebuilt from the database by itself after a restart.
+PUBLIC_CACHE = {}      # path -> (built_at, data, seconds the build took); built_at 0 = a change happened since
+PUBLIC_TTL = 30
+_REFRESHING = set()
+_REFRESH_LOCK = threading.Lock()
+
+
+def clear_public_cache():
+    """Something changed: mark every kept page stale (it is still served until the fresh copy is ready)."""
+    for k, v in list(PUBLIC_CACHE.items()):
+        PUBLIC_CACHE[k] = (0, v[1], v[2])
+
+
+def refresh_public(path, build, connect):
+    """Build one shop page in the background (one build per page at a time)."""
+    import sys
+    with _REFRESH_LOCK:
+        if path in _REFRESHING:
+            return
+        _REFRESHING.add(path)
+
+    def run():
+        conn = None
+        try:
+            conn = connect()
+            t0 = time.time()
+            data = build(conn)
+            PUBLIC_CACHE[path] = (time.time(), data, time.time() - t0)
+        except Exception as e:  # noqa
+            sys.stderr.write("cache refresh %s failed: %r\n" % (path, e))
+        finally:
+            with _REFRESH_LOCK:
+                _REFRESHING.discard(path)
+            try:
+                conn and conn.close()
+            except Exception:  # noqa
+                pass
+    threading.Thread(target=run, daemon=True).start()
+
+
+def public_apps(conn):
+    """Active apps (brands). Each app has ONE logo that is shown on every product assigned to it."""
+    return [{"id": a["id"], "name": a["name"], "emoji": a["emoji"], "image": a["image"], "pinned": a["pinned"]}
+            for a in conn.execute("SELECT * FROM apps WHERE active=1 ORDER BY pinned DESC,position,name,id").fetchall()]
+
+
 def public_catalog(conn):
     out = []
     needs = {r["variation_id"] for r in conn.execute("SELECT variation_id FROM supplier_items WHERE needs_email=1").fetchall()}
     inv = stock_map(conn)
-    prods_by_cat = _group(conn.execute("SELECT * FROM products WHERE active=1 ORDER BY position,id").fetchall(), "category_id")
-    vars_by_prod = _group(conn.execute("SELECT * FROM variations WHERE active=1 ORDER BY position,price,id").fetchall(), "product_id")
+    apps = {a["id"]: a for a in conn.execute("SELECT * FROM apps WHERE active=1").fetchall()}
+    prods_by_cat = _group(conn.execute("SELECT id,category_id,name,substr(description,1,180) AS description,image,glyph,color,mode,app_id,pinned FROM products WHERE active=1 ORDER BY pinned DESC,position,id").fetchall(), "category_id")
+    vars_by_prod = _group(conn.execute("SELECT id,product_id,name,price,stock,min_qty,max_qty FROM variations WHERE active=1 ORDER BY position,price,id").fetchall(), "product_id")
     for c in conn.execute("SELECT * FROM categories WHERE active=1 ORDER BY position,id").fetchall():
         prods = []
         for p in prods_by_cat.get(c["id"], []):
@@ -217,11 +268,128 @@ def public_catalog(conn):
                            "min_qty": v["min_qty"], "max_qty": v["max_qty"],
                            "prebook": p["mode"] == "auto" and stock == 0, "needs_email": v["id"] in needs})
             if vs:
-                prods.append({"id": p["id"], "name": p["name"], "description": p["description"], "image": p["image"] or c["image"],
-                              "glyph": p["glyph"], "color": p["color"], "mode": p["mode"], "variations": vs})
+                app = apps.get(p["app_id"] or 0)
+                # the app's single logo wins over a product's own image, so every product of an app looks the same
+                image = (app["image"] if app and app["image"] else "") or p["image"] or c["image"]
+                prods.append({"id": p["id"], "name": p["name"], "description": p["description"] or "", "image": image,
+                              "glyph": p["glyph"], "color": p["color"], "mode": p["mode"], "variations": vs,
+                              "app_id": app["id"] if app else 0, "app_name": app["name"] if app else "", "pinned": p["pinned"]})
         if prods:
             out.append({"id": c["id"], "name": c["name"], "emoji": c["emoji"], "image": c["image"], "products": prods})
     return out
+
+
+# Extra words that also mean an app (matched as whole words). The app's own name always counts.
+APP_ALIASES = {
+    "disney hotstar": ["hotstar", "disney"], "prime video": ["amazon prime", "primevideo", "prime"], "youtube premium": ["youtube", "yt premium"],
+    "apple tv": ["appletv"], "microsoft 365": ["office 365", "office365", "microsoft office", "ms office", "m365"], "chatgpt": ["openai", "gpt"],
+    "microsoft copilot": ["copilot"], "linkedin premium": ["linkedin"], "xbox game pass": ["game pass", "xbox"], "playstation plus": ["ps plus", "playstation"],
+    "discord nitro": ["nitro", "discord"], "telegram premium": ["telegram"], "snapchat": ["snapchat plus", "snap"], "jiocinema": ["jio cinema", "jiohotstar"],
+    "amazon music": ["amazon prime music"], "sonyliv": ["sony liv"], "zee5": ["zee 5"], "hbo max": ["max"],
+}
+APP_ALIASES.update({
+    "nordvpn": ["nord vpn"], "expressvpn": ["express vpn"], "protonvpn": ["proton vpn", "proton"], "surfshark": ["surf shark"],
+    "chatgpt": ["openai", "gpt", "codex", "chat gpt", "sora"], "gemini": ["google ai", "veo", "gemini ultra", "gemini pro", "antigravity", "google one"],
+    "claude": ["anthropic"], "adobe": ["photoshop", "adobe express", "firefox express", "lightroom", "premiere", "acrobat"], "capcut": ["cap cut"],
+    "perplexity": ["perplexity pro"], "grok": ["supergrok", "x premium"], "canva": ["canva pro"], "midjourney": ["mid journey"],
+    "microsoft 365": ["office 365", "office365", "microsoft office", "ms office", "m365", "ms365", "ms 365"],
+    "duolingo": ["duolingo super", "duo"], "spotify": ["spotify premium"], "youtube premium": ["youtube", "yt premium", "yt"],
+})
+
+# Well-known services that are NOT in the ready-made list. When a product mentions one, the app is created on the spot (name + letter tile; add the logo later).
+EXTRA_BRANDS = {
+    "Figma": [], "Zoom": [], "Udemy": [], "ElevenLabs": ["eleven labs", "elevenlabs"], "Replit": [], "Miro": [], "JetBrains": ["jetbrains", "pycharm", "intellij"],
+    "Autodesk": ["autodesk"], "Framer": [], "Scribd": [], "edX": [], "iLovePDF": ["ilovepdf", "i love pdf", "pdf2go"], "HMA VPN": ["hma", "hma vpn"],
+    "Gmail": ["gmail"], "Outlook & Hotmail": ["outlook", "hotmail"], "DeepSeek": ["deepseek"], "Kimi": ["kimi"], "Shahid": ["shahid"], "Render": [],
+    "Cursor": [], "Windsurf": [], "Lovable": [], "GitHub Copilot": ["github copilot", "github"], "Quillbot": [], "Turnitin": [], "Semrush": [], "Ahrefs": [],
+    "Envato": [], "Freepik": [], "PicsArt": ["picsart"], "Alight Motion": [], "Udacity": [], "Pluralsight": [], "Mubi": [], "Vimeo": [], "Dropbox": [],
+    "Google One": [], "OneDrive": [], "Office 365": [], "Windows": ["windows key", "windows 11", "windows 10"], "Kaspersky": [], "McAfee": [], "Norton": [],
+    "Higgsfield": [], "Artlist": [], "OpenArt": ["open art", "openart"], "LarAI": ["lar ai", "larai"], "Muse AI": ["muse"], "eSIM": ["esim"], "Amazon": ["amazon account"],
+    "Krea": [], "Leonardo AI": ["leonardo"], "Runway": [], "Pika": [], "Kling": [], "Luma": [], "Suno": [], "Udio": [], "Hailuo": [], "PixVerse": [], "Vidu": [],
+    "HeyGen": [], "Synthesia": [], "Descript": [], "VEED": [], "Gamma": [], "Poe": [], "Character AI": ["character ai"], "Jasper": [], "Writesonic": [],
+    "Speechify": [], "Murf": [], "Otter": [], "Fireflies": [], "Wondershare": [], "Filmora": [], "Cutout Pro": ["cutout"], "Remini": [], "Lensa": [],
+    "IPVanish": [], "PIA VPN": ["pia"], "CyberGhost": [], "Hotspot Shield": [], "Tunnelbear": [], "V2Ray": ["v2ray"], "Proxy": ["proxy", "proxies"],
+}
+
+
+def _words(s):
+    return " " + re.sub(r"[^a-z0-9]+", " ", str(s).lower()).strip() + " "
+
+
+def app_keys(conn):
+    """[(app_id, [search phrases])] for every active app."""
+    out = []
+    for a in conn.execute("SELECT id,name FROM apps WHERE active=1").fetchall():
+        w = _words(a["name"]).strip()
+        out.append((a["id"], [w] + APP_ALIASES.get(w, [])))
+    return out
+
+
+def match_app(keys, product_name):
+    """Best app for a product name: the longest whole-word match wins (so "YouTube Music" beats "YouTube"). 0 = none."""
+    hay, best, best_len = _words(product_name), 0, 0
+    for aid, terms in keys:
+        for t in terms:
+            if t and (" %s " % t) in hay and len(t) > best_len:
+                best, best_len = aid, len(t)
+    return best
+
+
+def auto_assign_apps(conn):
+    """Put every product that has no app yet into the app its name mentions. Never changes a product that already has an app.
+    A product that names a well-known service we have no app for yet gets that app created (letter tile)."""
+    keys = app_keys(conn)
+    n = 0
+    names = {r["name"].lower(): r["id"] for r in conn.execute("SELECT id,name FROM apps").fetchall()}
+    extra = [(brand, [_words(brand).strip()] + [_words(t).strip() for t in terms]) for brand, terms in EXTRA_BRANDS.items()]
+    pos = (conn.execute("SELECT COALESCE(MAX(position),0) AS p FROM apps").fetchone()["p"] or 0) + 1
+    for p in conn.execute("SELECT id,name FROM products WHERE app_id=0").fetchall():
+        aid = match_app(keys, p["name"])
+        if not aid:
+            hay = _words(p["name"])
+            for brand, terms in extra:
+                if any(t and (" %s " % t) in hay for t in terms):
+                    aid = names.get(brand.lower())
+                    if not aid:
+                        aid = names[brand.lower()] = conn.execute("INSERT INTO apps(name,emoji,position,active,image) VALUES(?,?,?,?,?)", (brand, "", pos, 1, "")).lastrowid
+                        pos += 1
+                        keys.append((aid, [_words(brand).strip()] + [_words(t).strip() for t in dict(EXTRA_BRANDS)[brand]]))
+                    break
+        if aid:
+            conn.execute("UPDATE products SET app_id=? WHERE id=?", (aid, p["id"]))
+            n += 1
+    return n
+
+
+APPS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web", "assets", "apps")
+
+
+def seed_apps(conn, upload_dir):
+    """Add the ready-made app list (name + logo from web/assets/apps) to the Apps table. Existing apps are kept; a missing logo is filled in."""
+    import json, shutil
+    with open(os.path.join(APPS_DIR, "apps.json"), encoding="utf-8") as f:
+        apps = json.load(f)
+    os.makedirs(upload_dir, exist_ok=True)
+    have = {r["name"].lower(): r for r in conn.execute("SELECT id,name,image FROM apps").fetchall()}
+    pos = (conn.execute("SELECT COALESCE(MAX(position),0) AS p FROM apps").fetchone()["p"] or 0) + 1
+    added = updated = 0
+    for a in apps:
+        src = os.path.join(APPS_DIR, a["slug"] + ".png")
+        if not os.path.isfile(src):
+            continue
+        fn = "app-%s.png" % a["slug"]
+        shutil.copyfile(src, os.path.join(upload_dir, fn))
+        url = "/uploads/" + fn
+        row = have.get(a["name"].lower())
+        if row:
+            if not row["image"]:
+                conn.execute("UPDATE apps SET image=? WHERE id=?", (url, row["id"]))
+                updated += 1
+        else:
+            conn.execute("INSERT INTO apps(name,emoji,position,active,image) VALUES(?,?,?,?,?)", (a["name"], a.get("emoji", ""), pos, 1, url))
+            pos += 1
+            added += 1
+    return added, updated
 
 
 # ---------------------------------------------------------------- orders
@@ -273,7 +441,7 @@ def buy(conn, user_id, variation_id, qty, coupon_code="", email=""):
         if not u or u["blocked"]:
             raise ApiError(403, "This account has been blocked")
         v = conn.execute(
-            "SELECT v.*, p.name pname, p.mode, p.active pa, p.id pid, c.active ca FROM variations v "
+            "SELECT v.*, p.name pname, p.mode, p.active pa, p.id pid, p.owner_id powner, c.active ca FROM variations v "
             "JOIN products p ON p.id=v.product_id JOIN categories c ON c.id=p.category_id WHERE v.id=?",
             (variation_id,)).fetchone()
         if not v or not (v["active"] and v["pa"] and v["ca"]):
@@ -281,7 +449,7 @@ def buy(conn, user_id, variation_id, qty, coupon_code="", email=""):
         if qty < v["min_qty"] or qty > v["max_qty"]:
             raise ApiError(400, "Choose a quantity between %d and %d" % (v["min_qty"], v["max_qty"]))
         si = conn.execute("SELECT si.supplier_id, si.external_id, si.needs_email, si.cost FROM supplier_items si "
-                          "JOIN suppliers s ON s.id=si.supplier_id WHERE si.variation_id=? AND s.active=1 AND s.kind='prodseller'",
+                          "JOIN suppliers s ON s.id=si.supplier_id WHERE si.variation_id=? AND s.active=1 AND s.kind IN ('prodseller','buyer')",
                           (variation_id,)).fetchone() if v["mode"] == "manual" else None
         emails = ""
         if si and si["needs_email"]:
@@ -305,13 +473,18 @@ def buy(conn, user_id, variation_id, qty, coupon_code="", email=""):
         total = gross - discount
         if u["balance"] < total:
             raise ApiError(402, "Insufficient wallet balance. Please top up first")
+        owner = earn = 0
+        if v["powner"]:  # a reseller's own product: remember who earns and how much (the cut can change later, past sales keep their share)
+            ow = conn.execute("SELECT is_support, reseller_cut FROM users WHERE id=?", (v["powner"],)).fetchone()
+            if ow and ow["is_support"]:
+                owner, earn = v["powner"], total * (100 - min(100, max(0, ow["reseller_cut"]))) // 100
         t = now()
         status = "pending" if preorder else ("completed" if v["mode"] == "auto" else "processing")
         cur = conn.execute(
             "INSERT INTO orders(user_id,variation_id,product_name,plan_name,mode,qty,unit_price,discount,total,coupon_code,"
-            "preorder,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "preorder,status,created_at,updated_at,owner_id,owner_earn) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (user_id, variation_id, v["pname"], v["name"], v["mode"], qty, v["price"], discount, total,
-             coupon["code"] if coupon else "", preorder, status, t, t))
+             coupon["code"] if coupon else "", preorder, status, t, t, owner, earn))
         oid = cur.lastrowid
         credit(conn, user_id, -total, "order", oid)
         if coupon:
@@ -495,3 +668,37 @@ def decide_deposit(conn, deposit_id, action, note=""):
         if st == "approved":
             credit(conn, d["user_id"], d["amount"], "deposit", deposit_id)
             _reward_referrer(conn, d["user_id"])
+
+
+# ---------------------------------------------------------------- resellers (support staff who sell their own products)
+def reseller_totals(conn, owner_ids=None):
+    """Per reseller: sales and earnings (cents). Earnings count as confirmed only once the order is completed."""
+    out = {}
+
+    def row(uid):
+        return out.setdefault(uid, {"products": 0, "sales": 0, "gross": 0, "confirmed": 0, "pending": 0, "refunded": 0, "paid": 0, "requested": 0})
+    for r in conn.execute("SELECT owner_id, status, COUNT(*) n, COALESCE(SUM(total),0) gross, COALESCE(SUM(owner_earn),0) earn FROM orders WHERE owner_id<>0 GROUP BY owner_id, status").fetchall():
+        d = row(r["owner_id"])
+        if r["status"] == "completed":
+            d["sales"] += r["n"]
+            d["gross"] += r["gross"]
+            d["confirmed"] += r["earn"]
+        elif r["status"] in ("pending", "processing"):
+            d["pending"] += r["earn"]
+        else:
+            d["refunded"] += r["earn"]
+    for r in conn.execute("SELECT owner_id, status, COALESCE(SUM(amount),0) amt FROM payouts GROUP BY owner_id, status").fetchall():
+        d = row(r["owner_id"])
+        if r["status"] == "paid":
+            d["paid"] += r["amt"]
+        elif r["status"] == "requested":
+            d["requested"] += r["amt"]
+    for r in conn.execute("SELECT owner_id, COUNT(*) n FROM products WHERE owner_id<>0 GROUP BY owner_id").fetchall():
+        row(r["owner_id"])["products"] = r["n"]
+    for d in out.values():
+        d["balance"] = d["confirmed"] - d["paid"] - d["requested"]   # what can still be requested
+    return out
+
+
+def reseller_total(conn, uid):
+    return reseller_totals(conn).get(uid) or {"products": 0, "sales": 0, "gross": 0, "confirmed": 0, "pending": 0, "refunded": 0, "paid": 0, "requested": 0, "balance": 0}

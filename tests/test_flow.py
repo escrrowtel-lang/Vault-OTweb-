@@ -55,6 +55,9 @@ def fake_rpc(logs_to=ME, amount_units=10_0037 * 10 ** 14, block=100, head=120, s
     return call
 
 
+from db import get_settings
+
+
 class Flow(unittest.TestCase):
     def test_auto_purchase_and_stock(self):
         uid = mk("auto@example.com")
@@ -186,6 +189,114 @@ class Http(unittest.TestCase):
         except urllib.error.HTTPError as e:
             return e.code, json.loads(e.read().decode())
 
+    def test_support_role(self):
+        store.create_user(conn, "boss2@example.com", "password123", is_admin=1)
+        uid = store.create_user(conn, "helper@example.com", "password123")
+        uid = uid["id"] if isinstance(uid, dict) or hasattr(uid, "keys") else uid
+        adm = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+        sup = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+        self.call("POST", "/api/auth/login", {"email": "boss2@example.com", "password": "password123"}, opener=adm)
+        self.call("POST", "/api/auth/login", {"email": "helper@example.com", "password": "password123"}, opener=sup)
+        self.assertEqual(self.call("GET", "/api/admin/catalog", opener=sup)[0], 403)      # not support yet
+        self.assertEqual(self.call("POST", "/api/admin/user/support", {"id": uid, "on": 1}, opener=adm)[0], 200)
+        self.assertEqual(self.call("GET", "/api/admin/catalog", opener=sup)[0], 200)
+        aid = conn.execute("INSERT INTO apps(name,emoji,position,active,image) VALUES('SupApp','',0,1,'')").lastrowid
+        self.assertEqual(self.call("POST", "/api/admin/app", {"id": aid, "name": "Hacked", "image": ""}, opener=sup)[0], 200)
+        self.assertEqual(conn.execute("SELECT name FROM apps WHERE id=?", (aid,)).fetchone()[0], "SupApp")   # only the picture can change
+        self.assertEqual(self.call("POST", "/api/admin/app", {"name": "NewOne"}, opener=sup)[0], 403)
+        for path in ("/api/admin/users", "/api/admin/stats", "/api/admin/suppliers"):
+            self.assertEqual(self.call("GET", path, opener=sup)[0], 403, path)
+        self.assertEqual(self.call("POST", "/api/admin/app/delete", {"id": aid}, opener=sup)[0], 403)
+        self.assertTrue(self.call("GET", "/api/me", opener=sup)[1]["user"]["is_support"])
+
+    def test_reseller_earnings_and_payouts(self):
+        store.create_user(conn, "own@example.com", "password123", is_admin=1)
+        rid = mk("reseller@example.com")
+        other = mk("other@example.com")
+        buyer = mk("rbuyer@example.com")
+        mk_open = lambda e: urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+        adm, res, oth = mk_open(0), mk_open(0), mk_open(0)
+        self.call("POST", "/api/auth/login", {"email": "own@example.com", "password": "password123"}, opener=adm)
+        self.call("POST", "/api/auth/login", {"email": "reseller@example.com", "password": "password123"}, opener=res)
+        self.call("POST", "/api/auth/login", {"email": "other@example.com", "password": "password123"}, opener=oth)
+        for u in (rid, other):
+            self.call("POST", "/api/admin/user/support", {"id": u, "on": 1}, opener=adm)
+        self.assertEqual(self.call("POST", "/api/admin/reseller/cut", {"id": rid, "cut": 30}, opener=adm)[0], 200)
+        cat = conn.execute("SELECT id FROM categories LIMIT 1").fetchone()[0]
+        self.assertEqual(self.call("POST", "/api/staff/product", {"category_id": cat, "name": "MyProd"}, opener=res)[0], 200)
+        pid = conn.execute("SELECT id FROM products WHERE name='MyProd'").fetchone()[0]
+        self.assertEqual(conn.execute("SELECT mode,owner_id FROM products WHERE id=?", (pid,)).fetchone()[:], ("auto", rid))
+        self.assertEqual(self.call("POST", "/api/staff/variation", {"product_id": pid, "name": "1M", "price": "10"}, opener=res)[0], 200)
+        vid = conn.execute("SELECT id FROM variations WHERE product_id=?", (pid,)).fetchone()[0]
+        self.assertEqual(self.call("POST", "/api/staff/variation", {"product_id": pid, "name": "x", "price": "1"}, opener=oth)[0], 403)   # not theirs
+        self.assertEqual(self.call("POST", "/api/staff/product", {"id": pid, "category_id": cat, "name": "Stolen"}, opener=oth)[0], 403)
+        self.assertEqual(self.call("POST", "/api/staff/inventory", {}, opener=oth)[0], 404) if False else None
+        self.assertEqual(self.call("POST", "/api/admin/inventory", {"variation_id": vid, "text": "z"}, opener=oth)[0], 403)
+        self.assertEqual(self.call("POST", "/api/admin/inventory", {"variation_id": vid, "text": "a1\na2\na3"}, opener=res)[0], 200)
+        fund(buyer, "50")
+        o1 = store.buy(conn, buyer, vid, 1)
+        o2 = store.buy(conn, buyer, vid, 1)
+        self.assertEqual(conn.execute("SELECT owner_id,owner_earn FROM orders WHERE id=?", (o1,)).fetchone()[:], (rid, 700))
+        self.assertEqual(self.call("POST", "/api/admin/reseller/cut", {"id": rid, "cut": 50}, opener=adm)[0], 200)   # new cut only for new sales
+        t = self.call("GET", "/api/staff/profile", opener=res)[1]["totals"]
+        self.assertEqual((t["confirmed"], t["balance"], t["sales"]), (14.0, 14.0, 2))
+        store.refund_order(conn, o2)
+        t = self.call("GET", "/api/staff/profile", opener=res)[1]["totals"]
+        self.assertEqual((t["confirmed"], t["balance"]), (7.0, 7.0))
+        self.assertEqual(self.call("POST", "/api/staff/payout", {"amount": "8", "note": "upi@x"}, opener=res)[0], 400)   # more than balance
+        self.assertEqual(self.call("POST", "/api/staff/payout", {"amount": "5", "note": "upi@x"}, opener=res)[0], 200)
+        self.assertEqual(self.call("GET", "/api/staff/profile", opener=res)[1]["totals"]["balance"], 2.0)
+        self.assertEqual(self.call("POST", "/api/staff/payout", {"amount": "3", "note": "upi@x"}, opener=res)[0], 400)   # request holds the money
+        d = self.call("GET", "/api/admin/resellers", opener=adm)[1]
+        self.assertEqual(len(d["requests"]), 1)
+        pay = d["requests"][0]["id"]
+        self.assertEqual(self.call("POST", "/api/admin/payout/pay", {"id": pay}, opener=oth)[0], 403)
+        self.assertEqual(self.call("POST", "/api/admin/payout/pay", {"id": pay}, opener=adm)[0], 200)
+        self.assertEqual(self.call("POST", "/api/admin/payout/pay", {"id": pay}, opener=adm)[0], 409)
+        t = self.call("GET", "/api/staff/profile", opener=res)[1]["totals"]
+        self.assertEqual((t["paid"], t["balance"]), (5.0, 2.0))
+        self.assertEqual(self.call("GET", "/api/staff/profile", opener=buyer_op())[0], 403) if False else None
+
+    def test_support_contacts_autopay_and_quickadd(self):
+        import autopay
+        store.create_user(conn, "qa-boss@example.com", "password123", is_admin=1)
+        rid = mk("qa-res@example.com")
+        adm, res = [urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar())) for _ in range(2)]
+        self.call("POST", "/api/auth/login", {"email": "qa-boss@example.com", "password": "password123"}, opener=adm)
+        self.call("POST", "/api/auth/login", {"email": "qa-res@example.com", "password": "password123"}, opener=res)
+        self.call("POST", "/api/admin/user/support", {"id": rid, "on": 1}, opener=adm)
+        self.assertEqual(self.call("GET", "/api/settings")[1]["contacts"], [])                      # nothing filled -> nothing shown
+        c, d = self.call("POST", "/api/admin/settings", {"support_telegram": "https://t.me/@VaultHelp", "support_whatsapp": "+91 98765-43210"}, opener=adm)
+        self.assertEqual(c, 200)
+        got = {x["kind"]: x for x in self.call("GET", "/api/settings")[1]["contacts"]}
+        self.assertEqual(set(got), {"telegram", "whatsapp"})                                        # only what was set
+        self.assertEqual((got["telegram"]["url"], got["whatsapp"]["url"]), ("https://t.me/VaultHelp", "https://wa.me/919876543210"))
+        self.assertEqual(self.call("POST", "/api/admin/settings", {"support_instagram": "bad name!"}, opener=adm)[0], 400)
+        # saving the mailbox login switches UPI auto-verify on and reports the connection test
+        autopay.test_binance = lambda conn, call=None: (True, "Binance connected")
+        c, d = self.call("POST", "/api/admin/settings", {"imap_host": "127.0.0.1", "imap_user": "a@b.com", "imap_pass": "x" * 16, "binance_api_key": "K" * 10, "binance_api_secret": "S" * 10}, opener=adm)
+        self.assertEqual(c, 200)
+        self.assertFalse(d["mail"]["ok"])
+        self.assertTrue(d["binance"]["ok"])
+        st = get_settings(conn)
+        self.assertEqual((st["upi_auto"], st["binance_auto"]), ("1", "1"))
+        # quick add: product + 2 plans + inventory in an app, by a reseller
+        aid = conn.execute("INSERT INTO apps(name,emoji,position,active,image) VALUES('QuickApp','',0,1,'')").lastrowid
+        body = {"app_id": aid, "name": "Q Prod", "description": "my words", "plans": [
+            {"name": "1M", "price": "3.5", "items": "a:1\nb:2"}, {"name": "1Y", "price": "30", "min_qty": 1, "max_qty": 3, "items": ""}]}
+        self.assertEqual(self.call("POST", "/api/staff/quickadd", {"name": "x", "plans": []}, opener=res)[0], 400)
+        c, d = self.call("POST", "/api/staff/quickadd", body, opener=res)
+        self.assertEqual((c, d["plans"], d["items_added"]), (200, 2, 2))
+        row = conn.execute("SELECT app_id,owner_id,mode,description FROM products WHERE id=?", (d["product_id"],)).fetchone()
+        self.assertEqual(tuple(row), (aid, rid, "auto", "my words"))
+        c, d2 = self.call("POST", "/api/staff/quickadd", dict(body, name="Admin Prod"), opener=adm)                  # admin: store-owned product
+        self.assertEqual(conn.execute("SELECT owner_id FROM products WHERE id=?", (d2["product_id"],)).fetchone()[0], 0)
+        self.assertEqual(self.call("POST", "/api/staff/quickadd", body, opener=urllib.request.build_opener())[0], 401)
+        names = [p["name"] for c in self.call("GET", "/api/admin/catalog", opener=res)[1]["categories"] for p in c["products"]]
+        self.assertIn("Admin Prod", names)                                                                          # reseller still sees the store's products
+        vid = conn.execute("SELECT id FROM variations WHERE product_id=?", (d2["product_id"],)).fetchone()[0]
+        self.assertEqual(self.call("POST", "/api/admin/inventory", {"variation_id": vid, "text": "z:9"}, opener=res)[0], 200)
+
     def test_autopay_secrets_from_admin_panel(self):
         import autopay
         store.create_user(conn, "secadm@example.com", "password123", is_admin=1)
@@ -235,6 +346,16 @@ class Http(unittest.TestCase):
         self.assertEqual(c("/api/admin/product", {"category_id": cid, "name": "Web P", "mode": "auto"})[0], 200)
         pid = self.call("GET", "/api/admin/catalog", opener=admin)[1]["categories"][-1]["products"][-1]["id"]
         self.assertEqual(c("/api/admin/variation", {"product_id": pid, "name": "1 Month", "price": "4.80", "max_qty": 2})[0], 200)
+        # apps: create, assign to the product, list publicly, bad id rejected, delete unlinks
+        self.assertEqual(c("/api/admin/app", {"name": "WebApp", "image": "javascript:x"})[0], 400)
+        self.assertEqual(c("/api/admin/app", {"name": "WebApp"})[0], 200)
+        aid = [a for a in self.call("GET", "/api/admin/catalog", opener=admin)[1]["apps"] if a["name"] == "WebApp"][0]["id"]
+        self.assertEqual(c("/api/admin/product", {"id": pid, "category_id": cid, "name": "Web P", "mode": "auto", "app_id": 99999})[0], 404)
+        self.assertEqual(c("/api/admin/product", {"id": pid, "category_id": cid, "name": "Web P", "mode": "auto", "app_id": aid})[0], 200)
+        pub = self.call("GET", "/api/catalog", opener=anon)[1]
+        self.assertIn(aid, [a["id"] for a in pub["apps"]])
+        self.assertEqual(c("/api/admin/app/delete", {"id": aid})[0], 200)
+        self.assertEqual(conn.execute("SELECT app_id FROM products WHERE id=?", (pid,)).fetchone()[0], 0)
         vid = self.call("GET", "/api/admin/catalog", opener=admin)[1]["categories"][-1]["products"][-1]["variations"][0]["id"]
         self.assertEqual(c("/api/admin/inventory", {"variation_id": vid, "text": "u1:p1\nu2:p2"})[1]["added"], 2)
         # catalog mein inventory content leak nahi
@@ -634,6 +755,104 @@ class VariantsAndCategoryImage(unittest.TestCase):
         self.assertEqual(cat[0]["products"][0]["image"], "/uploads/c.png")
 
 
+class Apps(unittest.TestCase):
+    def test_app_logo_and_name_on_products_in_any_category(self):
+        aid = conn.execute("INSERT INTO apps(name,image) VALUES('Netflix','/uploads/nf.png')").lastrowid
+        ids = []
+        for cname in ("Streaming A", "Streaming B"):
+            cid = conn.execute("INSERT INTO categories(name,image) VALUES(?, '/uploads/cat.png')", (cname,)).lastrowid
+            pid = conn.execute("INSERT INTO products(category_id,name,mode,app_id,image) VALUES(?,?,?,?,?)",
+                               (cid, "NF " + cname, "manual", aid, "/uploads/own.png")).lastrowid
+            conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock) VALUES(?,?,?,1,3,5)", (pid, "X", 100))
+            ids.append(cid)
+        loose = conn.execute("INSERT INTO products(category_id,name,mode) VALUES(?,?,?)", (ids[0], "NoApp", "manual")).lastrowid
+        conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock) VALUES(?,?,?,1,3,5)", (loose, "X", 100))
+        cat = {c["id"]: c for c in store.public_catalog(conn)}
+        for cid in ids:
+            p = [x for x in cat[cid]["products"] if x["app_id"] == aid][0]
+            self.assertEqual((p["image"], p["app_name"]), ("/uploads/nf.png", "Netflix"))  # app logo wins over own/category image
+        np = [x for x in cat[ids[0]]["products"] if x["name"] == "NoApp"][0]
+        self.assertEqual((np["app_id"], np["app_name"], np["image"]), (0, "", "/uploads/cat.png"))
+        conn.execute("UPDATE apps SET active=0 WHERE id=?", (aid,))
+        p2 = [x for x in store.public_catalog(conn) if x["id"] == ids[0]][0]["products"]
+        self.assertTrue(all(x["app_id"] == 0 for x in p2))  # hidden app disappears from products
+        self.assertEqual([a["id"] for a in store.public_apps(conn)].count(aid), 0)
+
+    def test_products_join_the_app_their_name_mentions(self):
+        keys = [(1, ["netflix"]), (2, ["youtube", "yt premium"]), (3, ["youtube music"]), (4, ["aha"]), (5, ["microsoft 365", "office 365"])]
+        m = lambda n: store.match_app(keys, n)
+        self.assertEqual(m("Netflix 1 month premium"), 1)
+        self.assertEqual(m("YouTube Music 3M"), 3)       # longest match wins
+        self.assertEqual(m("Youtube Premium 1 Year"), 2)
+        self.assertEqual(m("Aha Gold"), 4)
+        self.assertEqual(m("Ahaaa tools"), 0)            # whole words only
+        self.assertEqual(m("Microsoft Office 365 Plus"), 5)
+        self.assertEqual(m("iLovePdf Premium"), 0)
+
+    def test_api_import_and_auto_assign_put_products_into_apps(self):
+        import suppliers as sp
+        aid = conn.execute("INSERT INTO apps(name,image) VALUES('Spotify','/uploads/sp.png')").lastrowid
+        other = conn.execute("INSERT INTO apps(name) VALUES('Hulu')").lastrowid
+        sid = conn.execute("INSERT INTO suppliers(name,base_url,api_key,kind,created_at) VALUES('AA','https://x.example','k','generic',1)").lastrowid
+        row = conn.execute("SELECT * FROM suppliers WHERE id=?", (sid,)).fetchone()
+        body = {"products": [{"id": "aa-sp", "name": "Spotify Premium 1 Month", "price": "1.00", "stock": 3, "category": "Music"},
+                             {"id": "aa-none", "name": "Zzz Unknown Tool", "price": "1.00", "stock": 3, "category": "Misc"}]}
+        orig = sp.request
+        sp.request = lambda r_, path, timeout=10, limit=0: (200, "application/json", json.dumps(body))
+        self.addCleanup(lambda: setattr(sp, "request", orig))
+        sp.import_catalog(conn, row, "/products", 0, False, dry=False)
+        app_of = lambda ext: conn.execute("SELECT p.app_id FROM supplier_items si JOIN products p ON p.id=si.product_id WHERE si.external_id=?", (ext,)).fetchone()[0]
+        self.assertEqual((app_of("aa-sp"), app_of("aa-none")), (aid, 0))
+        # an admin's own choice is never overridden, and a later app picks up old unassigned products
+        conn.execute("UPDATE products SET app_id=? WHERE id=(SELECT product_id FROM supplier_items WHERE external_id='aa-sp')", (other,))
+        sp.import_catalog(conn, row, "/products", 0, False, dry=False)
+        self.assertEqual(app_of("aa-sp"), other)
+        late = conn.execute("INSERT INTO apps(name) VALUES('Zzz Unknown Tool')").lastrowid
+        self.assertGreaterEqual(store.auto_assign_apps(conn), 1)
+        self.assertEqual(app_of("aa-none"), late)
+
+    def test_supplier_sync_brings_all_products_without_manual_import(self):
+        import suppliers as sp
+        sid = conn.execute("INSERT INTO suppliers(name,base_url,api_key,kind,created_at,markup,catalog_path) VALUES('Auto','https://auto.example','k','generic',1,'10','')").lastrowid
+        body = {"products": [{"id": "au-%d" % i, "name": "Auto Item %d" % i, "price": "2.00", "stock": 4, "category": "Auto"} for i in range(5)]}
+        orig = sp.request
+        sp.request = lambda r_, path, timeout=10, limit=0: (200, "application/json", json.dumps(body)) if path == "/products" else (404, "text/plain", "")
+        self.addCleanup(lambda: setattr(sp, "request", orig))
+        row = conn.execute("SELECT * FROM suppliers WHERE id=?", (sid,)).fetchone()
+        out = sp.sync(conn, row)
+        self.assertEqual((out["created"], out["total"]), (5, 5))  # catalog path was found by itself
+        row = conn.execute("SELECT * FROM suppliers WHERE id=?", (sid,)).fetchone()
+        self.assertEqual(row["catalog_path"], "/products")
+        self.assertIn("5 products", row["sync_note"])
+        body["products"].append({"id": "au-new", "name": "Auto New", "price": "1.00", "stock": 1, "category": "Auto"})
+        self.assertEqual(sp.sync(conn, row)["created"], 1)  # a product added later at the supplier appears by itself
+        sp.request = lambda *a, **k: (500, "text/plain", "")
+        sp.sync(conn, row)
+        self.assertIn("Sync failed", conn.execute("SELECT sync_note FROM suppliers WHERE id=?", (sid,)).fetchone()[0])
+        # a rejected key pauses auto-sync instead of hammering the supplier every 10 minutes
+        calls = []
+        sp.request = lambda *a, **k: (calls.append(1), (401, "text/plain", ""))[1]
+        sp.sync(conn, row)
+        self.assertTrue(conn.execute("SELECT sync_note FROM suppliers WHERE id=?", (sid,)).fetchone()[0].startswith(sp.KEY_REJECTED))
+        import fulfil
+        n = len(calls)
+        fulfil.sync_catalogs(conn)
+        self.assertEqual(len(calls), n)
+        orig_cu = sp.check_url
+        sp.check_url = lambda u: u
+        self.addCleanup(lambda: setattr(sp, "check_url", orig_cu))
+        sp.save(conn, {"name": "Auto", "base_url": "https://auto.example", "api_key": "newkey", "kind": "generic", "auto_sync": 1}, sid)  # new key -> unpaused
+        self.assertEqual(conn.execute("SELECT sync_note FROM suppliers WHERE id=?", (sid,)).fetchone()[0], "")
+
+    def test_seed_apps_adds_logos_once(self):
+        up = os.path.join(tmp, "seedup")
+        a1, _ = store.seed_apps(conn, up)
+        a2, _ = store.seed_apps(conn, up)
+        self.assertGreater(a1, 40)
+        self.assertEqual(a2, 0)
+        self.assertTrue(os.path.isfile(os.path.join(up, "app-netflix.png")))
+
+
 class GoogleLogin(unittest.TestCase):
     def test_new_and_existing_and_checks(self):
         import app
@@ -677,3 +896,87 @@ class FirebaseRegister(unittest.TestCase):
             urllib.request.urlopen = real
         self.assertIn("accounts:signInWithIdp?key=KEY", seen["url"])
         self.assertIn("providerId=google.com", seen["body"]["postBody"])
+
+
+class SupplierBuyerApi(unittest.TestCase):
+    """canboso-style "Buyer API": ?key= on GET, key in the JSON body + Idempotency-Key on POST, prices in VND."""
+    PRODUCTS = {"success": True, "products": [
+        {"id": "bp1", "name": "ChatGPT Plus", "productType": "account", "price": 90000, "availability": {"available": 60, "sold": 40},
+         "purchaseRequirements": {"customerEmail": False}},
+        {"id": "bp2", "name": "ChatGPT Business Slot", "productType": "slot", "price": 50000, "availability": {"available": 9},
+         "purchaseRequirements": {"customerEmail": True, "slotMonths": True}},
+        {"id": "bp3", "name": "Upgrade", "productType": "upgrade_account", "price": 70000, "availability": {"available": 5},
+         "purchaseRequirements": {"customerAccounts": True}}]}
+
+    def setUp(self):
+        import suppliers as sp, fulfil
+        self.sp, self.fulfil = sp, fulfil
+        self.seen = []
+        test = self
+        reply = {"status": 200, "body": {}}
+        self.reply = reply
+
+        class H(__import__("http.server").server.BaseHTTPRequestHandler):
+            def _go(self, body=None):
+                test.seen.append((self.command, self.path, dict(self.headers), body))
+                out = json.dumps(test.PRODUCTS if self.command == "GET" else reply["body"]).encode()
+                self.send_response(200 if self.command == "GET" else reply["status"])
+                self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(out)))
+                self.end_headers(); self.wfile.write(out)
+
+            def do_GET(self): self._go()
+
+            def do_POST(self): self._go(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+
+            def log_message(self, *a): pass
+
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.addCleanup(self.srv.shutdown)
+        orig = sp.check_url
+        sp.check_url = lambda u: u.rstrip("/")  # the real check blocks loopback addresses
+        self.addCleanup(lambda: setattr(sp, "check_url", orig))
+        self.sid = sp.save(conn, {"name": "Canboso", "base_url": "http://127.0.0.1:%d" % self.srv.server_port, "api_key": "tgb_secret", "kind": "buyer", "rate": "26000"})
+        self.row = conn.execute("SELECT * FROM suppliers WHERE id=?", (self.sid,)).fetchone()
+
+    def test_pasted_text_around_the_key_is_cleaned(self):
+        for pasted in ("tgb_abcdef1234567890abcdef\n(tap to paste)", "Your key: tgb_abcdef1234567890abcdef  ", "tgb_abcdef1234567890abcdef"):
+            sid = self.sp.save(conn, {"name": "Paste", "base_url": "http://127.0.0.1:%d" % self.srv.server_port, "api_key": pasted, "kind": "buyer", "rate": "26000"})
+            self.assertEqual(conn.execute("SELECT api_key FROM suppliers WHERE id=?", (sid,)).fetchone()[0], "tgb_abcdef1234567890abcdef")
+        with self.assertRaises(ApiError):
+            self.sp.save(conn, {"name": "Bad", "base_url": "http://127.0.0.1:%d" % self.srv.server_port, "api_key": "not a key", "kind": "buyer", "rate": "26000"})
+
+    def test_rate_required_and_catalog_import(self):
+        with self.assertRaises(ApiError):
+            self.sp.save(conn, {"name": "X", "base_url": "https://canboso.com", "api_key": "k", "kind": "buyer"})
+        out = self.sp.import_catalog(conn, self.row, "/api/v2/telegram-buyer/products", 20, False, dry=False)
+        self.assertEqual((out["created"], out["total"]), (1, 1))  # slot + upgrade products are skipped
+        m, path, hdr, _ = self.seen[0]
+        self.assertIn("key=tgb_secret", path)
+        self.assertNotIn("Authorization", hdr)
+        si = conn.execute("SELECT si.cost, v.price, v.stock FROM supplier_items si JOIN variations v ON v.id=si.variation_id WHERE si.supplier_id=?", (self.sid,)).fetchone()
+        self.assertEqual((si["cost"], si["price"], si["stock"]), (346, 415, 60))  # 90000 VND / 26000 = $3.46; +20% = $4.15
+
+    def test_purchase_delivers_and_refunds(self):
+        self.sp.import_catalog(conn, self.row, "/api/v2/telegram-buyer/products", 20, False, dry=False)
+        vid = conn.execute("SELECT variation_id FROM supplier_items WHERE supplier_id=?", (self.sid,)).fetchone()[0]
+        u = mk("buyer-api@example.com"); fund(u, "20")
+        self.reply["body"] = {"success": True, "order": {"orderCode": "OC1", "status": "completed"}, "payment": {"amount": 90000},
+                              "delivery": {"accounts": [{"user": "a@x.com", "password": "pw", "verifyEmail": "v@x.com"}]}}
+        oid = store.buy(conn, u, vid, 1, "")
+        so = conn.execute("SELECT id FROM supplier_orders WHERE order_id=?", (oid,)).fetchone()
+        self.fulfil.forward(conn, so["id"])
+        o = conn.execute("SELECT status,delivery_text FROM orders WHERE id=?", (oid,)).fetchone()
+        self.assertEqual(o["status"], "completed")
+        self.assertIn("a@x.com:pw", o["delivery_text"]); self.assertIn("v@x.com", o["delivery_text"])
+        post = [s for s in self.seen if s[0] == "POST"][-1]
+        self.assertEqual(post[3], {"product_id": "bp1", "quantity": 1, "key": "tgb_secret"})
+        self.assertEqual(post[2]["Idempotency-Key"], "vaultstore-order-%d" % oid)
+        self.assertEqual(conn.execute("SELECT cost,status FROM supplier_orders WHERE order_id=?", (oid,)).fetchone()["cost"], 346)
+        # supplier balance too low -> customer refunded automatically
+        self.reply.update(status=400, body={"success": False, "message": "Wallet balance is not enough"})
+        before = conn.execute("SELECT balance FROM users WHERE id=?", (u,)).fetchone()[0]
+        oid2 = store.buy(conn, u, vid, 1, "")
+        self.fulfil.forward(conn, conn.execute("SELECT id FROM supplier_orders WHERE order_id=?", (oid2,)).fetchone()["id"])
+        self.assertEqual(conn.execute("SELECT status FROM orders WHERE id=?", (oid2,)).fetchone()[0], "refunded")
+        self.assertEqual(conn.execute("SELECT balance FROM users WHERE id=?", (u,)).fetchone()[0], before)

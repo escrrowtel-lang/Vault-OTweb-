@@ -1,21 +1,28 @@
 /* Admin panel */
 (function () {
-  var C = window.Core, $ = C.$, esc = C.esc, money = C.money;
+  var C = window.Core, $ = C.$, esc = C.esc, money = C.usd;  // admin always works in USD
   var root = $("#adm");
-  var TABS = [["dash", "Dashboard"], ["deposits", "Deposits"], ["orders", "Orders"], ["catalog", "Catalog & inventory"], ["users", "Users"], ["coupons", "Coupons"], ["suppliers", "Supplier API"], ["audit", "Activity"], ["settings", "Settings"]];
+  var TABS = [["dash", "Dashboard"], ["deposits", "Deposits"], ["orders", "Orders"], ["catalog", "Catalog & inventory"], ["users", "Users"], ["coupons", "Coupons"], ["resellers", "Resellers"], ["suppliers", "Supplier API"], ["audit", "Activity"], ["settings", "Settings"]];
   var dt = function (ts) { return ts ? new Date(ts * 1000).toLocaleString() : ""; };
   var ok = function (m) { C.toast(m || "Saved"); };
   var P = function (path, body) { return C.api("POST", path, body); };
 
+  var STAFF = false;  // support staff / reseller: own profile, own products, app pictures + inventory
   function shell() {
+    if (STAFF) TABS = [["profile", "My profile"], ["mine", "My products"], ["catalog", "Apps & inventory"]];
     root.innerHTML = '<div class="tabs" id="at" style="margin-bottom:22px">' + TABS.map(function (t) { return '<button class="tab" data-t="' + t[0] + '">' + t[1] + "</button>"; }).join("") + '</div><div id="pane"></div>';
     $("#at").onclick = function (e) { var t = e.target.closest("[data-t]"); if (t) location.hash = t.dataset.t; };
     var show = function () {
-      var t = (location.hash || "#dash").slice(1);
-      if (!views[t]) t = "dash";
+      var t = (location.hash || (STAFF ? "#profile" : "#dash")).slice(1);
+      if (!views[t] || (STAFF && ["profile", "mine", "catalog"].indexOf(t) < 0)) t = STAFF ? "profile" : "dash";
       document.querySelectorAll("#at .tab").forEach(function (b) { b.classList.toggle("on", b.dataset.t === t); });
-      $("#pane").innerHTML = '<div class="skeleton"></div>';
-      views[t]($("#pane")).catch(function (e) { $("#pane").innerHTML = '<div class="empty">' + esc(e.message) + "</div>"; });
+      /* every render gets its own container, so a slow view that finishes late
+         can only write into a detached node and never over the current tab */
+      var pane = $("#pane"), box = document.createElement("div");
+      box.innerHTML = '<div class="skeleton"></div>';
+      pane.innerHTML = "";
+      pane.appendChild(box);
+      views[t](box).catch(function (e) { box.innerHTML = '<div class="empty">' + esc(e.message) + "</div>"; });
     };
     window.addEventListener("hashchange", show);
     window.reloadView = show;
@@ -82,12 +89,17 @@
   /* ---------- catalog ---------- */
   views.catalog = function (el) {
     return C.api("GET", "/api/admin/catalog").then(function (d) {
-      var cats = d.categories;
-      var h = '<div class="bar"><button class="btn btn-primary btn-sm" data-a="newcat">+ Category</button></div>';
+      var cats = d.categories, apps = d.apps || [];
+      var h = '<div class="bar"><button class="btn btn-primary btn-sm" data-a="newcat">+ Category</button> <button class="btn btn-primary btn-sm" data-a="newapp">+ App</button> <button class="btn btn-primary btn-sm" data-a="quickadd">⚡ Quick add product</button> <button class="btn btn-ghost btn-sm" data-a="seedapps">Add popular apps (logos included)</button> <button class="btn btn-ghost btn-sm" data-a="autoapps">Put products into their apps</button> <button class="btn btn-ghost btn-sm" data-a="cleanapps">Remove empty apps</button></div>';
+      h += '<div class="card" style="margin-bottom:18px"><div class="orow"><h3>Apps</h3></div><p class="muted small">An app (Netflix, Spotify…) has ONE logo. Pick the app inside a product and that logo + name shows on the product everywhere, in categories too.</p>' +
+        (apps.length ? '<div class="grid g-cats" style="margin-top:12px">' + apps.map(function (a) {
+          return '<div class="card" style="padding:14px"><div class="mhead" style="margin:0">' + C.icon({ image: a.image, name: a.name, glyph: "mono" }, 44) + "<div><b>" + esc(a.name) + "</b>" + (a.pinned ? ' <span class="badge b-in">pinned</span>' : "") + (a.active ? "" : ' <span class="badge b-out">hidden</span>') +
+            '<br><small class="muted">' + a.products + " product" + (a.products === 1 ? "" : "s") + '</small></div></div><div style="margin-top:10px"><button class="btn btn-ghost btn-sm" data-a="editapp" data-id="' + a.id + '">Edit</button> <button class="btn btn-ghost btn-sm" data-a="delapp" data-id="' + a.id + '">Delete</button></div></div>';
+        }).join("") + "</div>" : '<div class="empty">No apps yet. Press “Add popular apps” or “+ App”.</div>') + "</div>";
       cats.forEach(function (c) {
         h += '<div class="card" style="margin-bottom:18px"><div class="orow"><h3>' + esc(c.name) + (c.active ? "" : ' <span class="badge b-out">hidden</span>') + '</h3><div><button class="btn btn-ghost btn-sm" data-a="editcat" data-id="' + c.id + '">Edit</button> <button class="btn btn-ghost btn-sm" data-a="newprod" data-id="' + c.id + '">+ Product</button></div></div>';
         c.products.forEach(function (p) {
-          h += '<div class="aprod"><div class="orow">' + '<div class="mhead" style="margin:0">' + C.icon(p, 44) + "<div><b>" + esc(p.name) + '</b> <span class="badge ' + (p.mode === "auto" ? "b-in" : "b-pre") + '">' + p.mode + "</span>" + (p.quick_drop ? ' <span class="badge b-low">quick drop</span>' : "") + (p.active ? "" : ' <span class="badge b-out">hidden</span>') + "</div></div>" +
+          h += '<div class="aprod"><div class="orow">' + '<div class="mhead" style="margin:0">' + C.icon(p, 44) + "<div><b>" + esc(p.name) + '</b>' + (p.pinned ? ' <span class="badge b-in">pinned</span>' : "") + ' <span class="badge ' + (p.mode === "auto" ? "b-in" : "b-pre") + '">' + p.mode + "</span>" + (p.quick_drop ? ' <span class="badge b-low">quick drop</span>' : "") + (p.active ? "" : ' <span class="badge b-out">hidden</span>') + "</div></div>" +
             '<div><button class="btn btn-ghost btn-sm" data-a="editprod" data-id="' + p.id + '">Edit</button> <button class="btn btn-ghost btn-sm" data-a="newvar" data-id="' + p.id + '">+ Plan</button></div></div>';
           if (p.variations.length) h += '<div class="tbl"><table><tr><th>Plan</th><th>Price</th><th>Qty</th><th>' + (p.mode === "auto" ? "Inventory" : "Stock") + "</th><th></th></tr>" + p.variations.map(function (v) {
             return "<tr><td>" + esc(v.name) + (v.active ? "" : " <small>(hidden)</small>") + "</td><td>" + money(v.price) + "</td><td>" + v.min_qty + "–" + v.max_qty + "</td><td>" + v.available + '</td><td><button class="btn btn-ghost btn-sm" data-a="editvar" data-id="' + v.id + '">Edit</button> ' +
@@ -99,18 +111,21 @@
       });
       if (!cats.length) h += '<div class="empty">Create a category first, then add products and plans.</div>';
       el.innerHTML = h;
+      if (STAFF) el.querySelectorAll("[data-a]").forEach(function (x) { if (["editapp", "inv"].indexOf(x.dataset.a) < 0) x.remove(); });
       var findProd = function (id) { for (var i = 0; i < cats.length; i++) for (var j = 0; j < cats[i].products.length; j++) if (cats[i].products[j].id === id) return cats[i].products[j]; };
       var findVar = function (id) { for (var i = 0; i < cats.length; i++) for (var j = 0; j < cats[i].products.length; j++) for (var k = 0; k < cats[i].products[j].variations.length; k++) if (cats[i].products[j].variations[k].id === id) return [cats[i].products[j].variations[k], cats[i].products[j]]; };
       var catF = [{ k: "name", label: "Name" }, { k: "image", label: "Category image (used for every product in it that has no own image)", type: "image" }, { k: "position", label: "Sort order (lowest first)", type: "number", def: 0 }, { k: "active", label: "Visible", type: "checkbox", def: 1 }];
+      var appF = [{ k: "name", label: "App name (e.g. Netflix)" }, { k: "image", label: "App logo (one image, shown on all its products)", type: "image" }, { k: "pinned", label: "Pin to top (shown first to customers)", type: "checkbox" }, { k: "position", label: "Sort order (lowest first)", type: "number", def: 0 }, { k: "active", label: "Visible", type: "checkbox", def: 1 }];
       var prodF = [
         { k: "category_id", label: "Category", type: "select", options: cats.map(function (c) { return [c.id, c.name]; }) },
+        { k: "app_id", label: "App (optional: its logo and name will show on this product)", type: "select", options: [[0, "— no app —"]].concat(apps.map(function (a) { return [a.id, a.name]; })), def: 0 },
         { k: "name", label: "Product name" }, { k: "description", label: "Description (activation steps etc.)", type: "textarea", rows: 5 },
         { k: "mode", label: "Delivery mode", type: "select", options: [["auto", "AUTO (instant, from inventory)"], ["manual", "MANUAL (delivered by an admin)"]] },
         { k: "glyph", label: "Icon glyph", type: "select", options: C.glyphs.map(function (g) { return [g, g]; }) },
         { k: "color", label: "Icon colour", type: "color", def: "#0ea5e9" },
         { k: "image", label: "Custom icon image (optional, PNG/JPG/WEBP)", type: "image", help: "Only upload images you have the right to use." },
         { k: "quick_drop", label: "Quick drop (hide automatically when sold out)", type: "checkbox" },
-        { k: "position", label: "Sort order", type: "number", def: 0 }, { k: "active", label: "Visible", type: "checkbox", def: 1 }];
+        { k: "pinned", label: "Pin to top (shown first to customers)", type: "checkbox" }, { k: "position", label: "Sort order", type: "number", def: 0 }, { k: "active", label: "Visible", type: "checkbox", def: 1 }];
       var varF = function (mode) {
         return [{ k: "name", label: "Plan name (1 Month, 1 Year…)" }, { k: "price", label: "Price (USD)", type: "number", step: "0.01" },
           { k: "min_qty", label: "Min qty", type: "number", def: 1 }, { k: "max_qty", label: "Max qty", type: "number", def: 1 }]
@@ -121,10 +136,21 @@
         var b = e.target.closest("[data-a]"); if (!b) return;
         var id = parseInt(b.dataset.id, 10), a = b.dataset.a;
         var save = function (path, extra) { return function (v) { for (var k in extra) v[k] = extra[k]; return P(path, v).then(function () { ok(); reload(); }); }; };
-        if (a === "newcat") C.formModal("New category", catF, {}, save("/api/admin/category", {}));
+        if (a === "newapp") C.formModal("New app", appF, {}, save("/api/admin/app", {}));
+        else if (a === "editapp") C.formModal("Edit app", appF, apps.filter(function (x) { return x.id === id; })[0], save("/api/admin/app", { id: id }));
+        else if (a === "delapp") { var ap = apps.filter(function (x) { return x.id === id; })[0]; if (confirm("Delete app " + ap.name + "? Its products stay, they just lose the app label.")) P("/api/admin/app/delete", { id: id }).then(function () { ok("Deleted"); reload(); }).catch(function (x) { C.toast(x.message, true); }); }
+        else if (a === "seedapps") { if (confirm("Add 60+ popular apps with logos? Apps you already have are kept.")) C.busy(b, function () { return P("/api/admin/apps/seed", {}).then(function (r) { ok(r.added + " apps added, " + r.assigned + " products placed in apps"); reload(); }); }).catch(function (x) { C.toast(x.message, true); }); }
+        else if (a === "cleanapps") { if (!confirm("Delete all apps that have no products? (Customers never see them. You can add the popular apps again later.)")) return; C.busy(b, function () { return P("/api/admin/apps/clean", {}).then(function (r) { ok(r.removed + " empty apps removed"); reload(); }); }); }
+        else if (a === "autoapps") C.busy(b, function () { return P("/api/admin/apps/auto-assign", {}).then(function (r) {
+          ok(r.assigned + " newly placed · " + r.in_apps + " products are in apps");
+          if (r.without_app) C.modal("<h3>" + r.without_app + " products have no app yet</h3><p class=\"muted small\">" + r.assigned + " were just placed and " + r.in_apps + " are already inside an app. These names do not mention any app you have. Add an app with that name (+ App) and press this button again, or pick the app inside the product.</p><ul style=\"max-height:46vh;overflow:auto;padding-left:18px\">" + r.examples.map(function (n) { return "<li>" + esc(n) + "</li>"; }).join("") + (r.without_app > r.examples.length ? "<li>…</li>" : "") + "</ul>");
+          else reload();
+        }); });
+        else if (a === "quickadd") quickAdd();
+        else if (a === "newcat") C.formModal("New category", catF, {}, save("/api/admin/category", {}));
         else if (a === "editcat") C.formModal("Edit category", catF, cats.filter(function (c) { return c.id === id; })[0], save("/api/admin/category", { id: id }));
         else if (a === "newprod") C.formModal("New product", prodF, { category_id: id }, save("/api/admin/product", {}));
-        else if (a === "editprod") C.formModal("Edit product", prodF, findProd(id), save("/api/admin/product", { id: id }));
+        else if (a === "editprod") { var fp = findProd(id); C.busy(b, function () { return C.api("GET", "/api/admin/product-desc?id=" + id).then(function (d) { var full = {}; for (var k in fp) full[k] = fp[k]; full.description = d.description; C.formModal("Edit product", prodF, full, save("/api/admin/product", { id: id })); }); }); }
         else if (a === "newvar") C.formModal("New plan", varF(findProd(id).mode), {}, save("/api/admin/variation", { product_id: id }));
         else if (a === "editvar") { var fv = findVar(id); C.formModal("Edit plan", varF(fv[1].mode), fv[0], save("/api/admin/variation", { id: id, product_id: fv[1].id })); }
         else if (a === "inv") inventory(id, findVar(id)[0]);
@@ -158,18 +184,138 @@
     var x = $(".x", m.el), old = x.onclick; x.onclick = function () { old(); reload(); };
   }
 
+  /* ---------- quick add: product in any app + plans + inventory, in one go ---------- */
+  function quickAdd(done) {
+    C.api("GET", "/api/staff/meta").then(function (meta) {
+      var appOpts = '<option value="0">— no app —</option>' + meta.apps.map(function (a) { return '<option value="' + a.id + '">' + esc(a.name) + "</option>"; }).join("");
+      var catOpts = '<option value="0">Auto (same as the app)</option>' + meta.categories.map(function (c) { return '<option value="' + c.id + '">' + esc(c.name) + "</option>"; }).join("");
+      var planRow = '<div class="card inner qa-plan" style="margin-top:10px;padding:12px"><div class="grid" style="grid-template-columns:2fr 1fr 1fr 1fr;gap:8px"><label class="fld"><span>Plan name</span><input class="pn" placeholder="1 Month"></label><label class="fld"><span>Price (USD)</span><input class="pp" type="number" step="0.01"></label><label class="fld"><span>Min qty</span><input class="pmin" type="number" value="1"></label><label class="fld"><span>Max qty</span><input class="pmax" type="number" value="1"></label></div>' +
+        '<label class="fld"><span>Inventory for this plan (one per line: account, link or code)</span><textarea class="pit" rows="3" placeholder="email:password"></textarea></label><button type="button" class="btn btn-ghost btn-sm qa-rm">Remove plan</button></div>';
+      var m = C.modal('<h3>⚡ Quick add product</h3><form class="form" id="qaf"><label class="fld"><span>App (the logo + name will show on this product)</span><select name="app_id">' + appOpts + '</select></label>' +
+        '<label class="fld"><span>Category</span><select name="category_id">' + catOpts + '</select></label><label class="fld"><span>Product name</span><input name="name" required></label>' +
+        '<label class="fld"><span>Description (your own words: how to activate, warranty…)</span><textarea name="description" rows="4"></textarea></label>' +
+        '<div id="qap">' + planRow + '</div><button type="button" class="btn btn-ghost btn-sm" id="qaadd" style="margin-top:10px">+ Add another plan</button><br><br><button class="btn btn-primary" type="submit">Create product</button></form>', { wide: true });
+      var f = $("#qaf", m.el);
+      $("#qaadd", m.el).onclick = function () { $("#qap", m.el).insertAdjacentHTML("beforeend", planRow); };
+      f.onclick = function (e) { var b = e.target.closest(".qa-rm"); if (b && f.querySelectorAll(".qa-plan").length > 1) b.closest(".qa-plan").remove(); };
+      f.onsubmit = function (e) {
+        e.preventDefault();
+        var plans = [].map.call(f.querySelectorAll(".qa-plan"), function (r) {
+          return { name: $(".pn", r).value, price: $(".pp", r).value, min_qty: $(".pmin", r).value, max_qty: $(".pmax", r).value, items: $(".pit", r).value };
+        });
+        C.busy($("button[type=submit]", f), function () {
+          return P("/api/staff/quickadd", { app_id: parseInt(f.elements.app_id.value, 10), category_id: parseInt(f.elements.category_id.value, 10), name: f.elements.name.value, description: f.elements.description.value, plans: plans }).then(function (r) {
+            m.close(); C.toast("Created: " + r.plans + " plan(s), " + r.items_added + " item(s) added" + (r.app ? " in " + r.app : "")); (done || reload)();
+          });
+        });
+      };
+    }).catch(function (x) { C.toast(x.message, true); });
+  }
+
+
+  /* ---------- reseller (support) ---------- */
+  var stat = function (l, v, hint) { return '<div class="card stat"><small>' + l + "</small><b>" + v + "</b>" + (hint ? '<span class="muted small">' + hint + "</span>" : "") + "</div>"; };
+  var stBadge = function (s) { return '<span class="badge ' + (s === "completed" || s === "paid" ? "b-in" : s === "refunded" || s === "cancelled" || s === "rejected" ? "b-out" : "b-pre") + '">' + esc(s) + "</span>"; };
+
+  function profileHtml(d, adminView) {
+    var t = d.totals;
+    var h = '<div class="grid g-3">' + stat("Available to withdraw", money(t.balance), "Confirmed sales minus payouts") + stat("Pending (not confirmed yet)", money(t.pending), "Counted once the order is completed") +
+      stat("Total paid out", money(t.paid), t.requested ? money(t.requested) + " requested" : "") + stat("Confirmed earnings", money(t.confirmed)) + stat("Orders sold", t.sales, "Sales value " + money(t.gross)) + stat("Your share", d.user.share + "%", "Store keeps " + d.user.cut + "%") + "</div>";
+    h += '<div class="card" style="margin-top:18px"><h3>Products</h3>' + (d.products.length ? '<div class="tbl"><table><tr><th>Product</th><th>Category</th><th>Sold</th><th>Earned</th></tr>' + d.products.map(function (p) {
+      return "<tr><td>" + esc(p.name) + (p.active ? "" : ' <span class="badge b-out">hidden</span>') + "</td><td>" + esc(p.category) + "</td><td>" + p.sold + "</td><td>" + money(p.earned) + "</td></tr>";
+    }).join("") + "</table></div>" : '<p class="muted">No products yet.</p>') + "</div>";
+    h += '<div class="card" style="margin-top:18px"><h3>Recent sales</h3>' + (d.sales.length ? '<div class="tbl"><table><tr><th>Order</th><th>Item</th><th>Qty</th><th>Total</th><th>Your earning</th><th>Status</th><th>Date</th></tr>' + d.sales.map(function (o) {
+      return "<tr><td>#" + o.id + "</td><td>" + esc(o.product) + " · " + esc(o.plan) + "</td><td>" + o.qty + "</td><td>" + money(o.total) + "</td><td>" + money(o.earn) + "</td><td>" + stBadge(o.status) + "</td><td>" + dt(o.at) + "</td></tr>";
+    }).join("") + "</table></div>" : '<p class="muted">No sales yet.</p>') + "</div>";
+    h += '<div class="card" style="margin-top:18px"><div class="orow"><h3>Payouts</h3>' + (adminView ? "" : '<button class="btn btn-primary btn-sm" id="reqpay">Request payout</button>') + "</div>" + (d.payouts.length ? '<div class="tbl"><table><tr><th>#</th><th>Amount</th><th>Pay to</th><th>Status</th><th>Note</th><th>Date</th></tr>' + d.payouts.map(function (x) {
+      return "<tr><td>" + x.id + "</td><td>" + money(x.amount) + '</td><td class="wrapc">' + esc(x.note) + "</td><td>" + stBadge(x.status) + "</td><td>" + esc(x.admin_note || "") + "</td><td>" + dt(x.paid_at || x.at) + "</td></tr>";
+    }).join("") + "</table></div>" : '<p class="muted">No payouts yet.</p>') + "</div>";
+    return h;
+  }
+
+  views.profile = function (el) {
+    return C.api("GET", "/api/staff/profile").then(function (d) {
+      el.innerHTML = '<p class="muted" style="margin-bottom:14px">' + esc(d.user.email) + " · you earn " + d.user.share + "% of every sale of your products.</p>" + profileHtml(d, false);
+      var b = $("#reqpay", el);
+      if (b) b.onclick = function () {
+        C.formModal("Request payout", [{ k: "amount", label: "Amount in USD (max " + money(d.totals.balance) + ")", type: "number", step: "0.01", def: d.totals.balance }, { k: "note", label: "Where should we pay you? (UPI id, bank, wallet…)" }], {},
+          function (v) { return P("/api/staff/payout", v).then(function () { ok("Payout requested"); reload(); }); });
+      };
+    });
+  };
+
+  views.mine = function (el) {
+    return Promise.all([C.api("GET", "/api/staff/profile"), C.api("GET", "/api/admin/catalog"), C.api("GET", "/api/staff/meta")]).then(function (r) {
+      var cats = r[1].categories, meta = r[2], mine = {};
+      var vars = {}, prods = {};
+      cats.forEach(function (c) { c.products.forEach(function (p) { if (p.owner_id) { prods[p.id] = p; p.variations.forEach(function (v) { vars[v.id] = [v, p]; }); } }); });
+      var ids = Object.keys(prods);
+      var h = '<div class="orow" style="margin-bottom:14px"><h3>My products</h3><span><button class="btn btn-primary btn-sm" data-a="quickadd">⚡ Quick add</button> <button class="btn btn-ghost btn-sm" data-a="newprod">+ Product</button></span></div>';
+      h += '<p class="muted" style="margin-bottom:14px">Add a product, give it plans with prices, then add inventory (accounts / codes, one per line). Delivery is automatic when someone buys.</p>';
+      ids.forEach(function (id) {
+        var p = prods[id];
+        h += '<div class="card" style="margin-bottom:14px"><div class="orow"><div class="mhead" style="margin:0">' + C.icon(p, 44) + "<div><b>" + esc(p.name) + "</b>" + (p.active ? "" : ' <span class="badge b-out">hidden</span>') + '</div></div><div><button class="btn btn-ghost btn-sm" data-a="editprod" data-id="' + p.id + '">Edit</button> <button class="btn btn-ghost btn-sm" data-a="newvar" data-id="' + p.id + '">+ Plan</button></div></div>';
+        if (p.variations.length) h += '<div class="tbl"><table><tr><th>Plan</th><th>Price</th><th>Qty</th><th>In stock</th><th></th></tr>' + p.variations.map(function (v) {
+          return "<tr><td>" + esc(v.name) + (v.active ? "" : " <small>(hidden)</small>") + "</td><td>" + money(v.price) + "</td><td>" + v.min_qty + "–" + v.max_qty + "</td><td>" + v.available + '</td><td><button class="btn btn-ghost btn-sm" data-a="editvar" data-id="' + v.id + '">Edit</button> <button class="btn btn-primary btn-sm" data-a="inv" data-id="' + v.id + '">Inventory</button></td></tr>';
+        }).join("") + "</table></div>";
+        h += "</div>";
+      });
+      if (!ids.length) h += '<div class="empty">You have no products yet. Click “+ Product”.</div>';
+      el.innerHTML = h;
+      var prodF = [{ k: "category_id", label: "Category", type: "select", options: meta.categories.map(function (c) { return [c.id, c.name]; }) },
+        { k: "app_id", label: "App (optional)", type: "select", options: [[0, "— no app —"]].concat(meta.apps.map(function (a) { return [a.id, a.name]; })), def: 0 },
+        { k: "name", label: "Product name" }, { k: "description", label: "Description (activation steps etc.)", type: "textarea", rows: 5 },
+        { k: "image", label: "Image (optional)", type: "image" }, { k: "active", label: "Visible", type: "checkbox", def: 1 }];
+      var varF = [{ k: "name", label: "Plan name (1 Month, 1 Year…)" }, { k: "price", label: "Price (USD)", type: "number", step: "0.01" }, { k: "min_qty", label: "Min qty", type: "number", def: 1 }, { k: "max_qty", label: "Max qty", type: "number", def: 1 }, { k: "active", label: "Visible", type: "checkbox", def: 1 }];
+      var save = function (path, extra) { return function (v) { return P(path, Object.assign({}, v, extra)).then(function () { ok(); reload(); }); }; };
+      el.onclick = function (e) {
+        var b = e.target.closest("[data-a]"); if (!b) return;
+        var a = b.dataset.a, id = parseInt(b.dataset.id, 10);
+        if (a === "quickadd") quickAdd();
+        else if (a === "newprod") C.formModal("New product", prodF, {}, save("/api/staff/product", {}));
+        else if (a === "editprod") C.busy(b, function () { return C.api("GET", "/api/admin/product-desc?id=" + id).then(function (d) { var full = Object.assign({}, prods[id], { description: d.description }); C.formModal("Edit product", prodF, full, save("/api/staff/product", { id: id })); }); });
+        else if (a === "newvar") C.formModal("New plan", varF, {}, save("/api/staff/variation", { product_id: id }));
+        else if (a === "editvar") C.formModal("Edit plan", varF, vars[id][0], save("/api/staff/variation", { id: id, product_id: vars[id][1].id }));
+        else if (a === "inv") inventory(id, vars[id][0]);
+      };
+    });
+  };
+
+  views.resellers = function (el) {
+    return C.api("GET", "/api/admin/resellers").then(function (d) {
+      var h = '<div class="card"><h3>Resellers (support accounts)</h3><p class="muted">Make a user “support” in the Users tab. “Store keeps” is your cut of each sale; the reseller earns the rest.</p>';
+      h += d.resellers.length ? '<div class="tbl"><table><tr><th>Reseller</th><th>Products</th><th>Sales</th><th>Sales value</th><th>Store keeps</th><th>Confirmed</th><th>Pending</th><th>Paid</th><th>Owed now</th><th></th></tr>' + d.resellers.map(function (u) {
+        return "<tr><td>" + esc(u.email) + "</td><td>" + u.products + "</td><td>" + u.sales + "</td><td>" + money(u.gross) + "</td><td>" + u.cut + "%</td><td>" + money(u.confirmed) + "</td><td>" + money(u.pending) + "</td><td>" + money(u.paid) + "</td><td><b>" + money(u.balance) + '</b></td><td><button class="btn btn-ghost btn-sm" data-a="view" data-id="' + u.id + '">Profile</button> <button class="btn btn-ghost btn-sm" data-a="cut" data-id="' + u.id + '" data-cut="' + u.cut + '">Set cut %</button></td></tr>';
+      }).join("") + "</table></div>" : '<p class="muted">No support accounts yet.</p>';
+      h += "</div>";
+      h += '<div class="card" style="margin-top:18px"><h3>Payout requests</h3>' + (d.requests.length ? '<div class="tbl"><table><tr><th>#</th><th>Reseller</th><th>Amount</th><th>Pay to</th><th>Date</th><th></th></tr>' + d.requests.map(function (x) {
+        return "<tr><td>" + x.id + "</td><td>" + esc(x.email) + "</td><td><b>" + money(x.amount) + '</b></td><td class="wrapc">' + esc(x.note) + "</td><td>" + dt(x.at) + '</td><td><button class="btn btn-primary btn-sm" data-a="pay" data-id="' + x.id + '">Mark paid</button> <button class="btn btn-ghost btn-sm" data-a="rej" data-id="' + x.id + '">Reject</button></td></tr>';
+      }).join("") + "</table></div>" : '<p class="muted">No pending requests.</p>') + "</div>";
+      el.innerHTML = h;
+      el.onclick = function (e) {
+        var b = e.target.closest("[data-a]"); if (!b) return;
+        var a = b.dataset.a, id = parseInt(b.dataset.id, 10), err = function (x) { C.toast(x.message, true); };
+        if (a === "cut") C.formModal("Store keeps (%)", [{ k: "cut", label: "Percent of each sale the store keeps (0–100). The reseller gets the rest. Applies to new sales only.", type: "number", def: parseInt(b.dataset.cut, 10) }], {}, function (v) { return P("/api/admin/reseller/cut", { id: id, cut: v.cut }).then(function () { ok(); reload(); }); });
+        else if (a === "view") C.api("GET", "/api/admin/reseller?id=" + id).then(function (p) { var m = C.modal("<h3>" + esc(p.user.email) + "</h3>" + profileHtml(p, true), { wide: true }); }).catch(err);
+        else if (a === "pay") { if (confirm("Mark as paid? Do this after you have sent the money.")) P("/api/admin/payout/pay", { id: id }).then(function () { ok("Marked paid"); reload(); }).catch(err); }
+        else if (a === "rej") C.formModal("Reject payout", [{ k: "note", label: "Reason (shown to the reseller)" }], {}, function (v) { return P("/api/admin/payout/reject", { id: id, note: v.note }).then(function () { ok(); reload(); }); });
+      };
+    });
+  };
+
   /* ---------- users ---------- */
   views.users = function (el) {
     return C.api("GET", "/api/admin/users").then(function (d) {
       el.innerHTML = '<div class="tbl card"><table><tr><th>#</th><th>Email</th><th>Balance</th><th>Joined</th><th></th></tr>' + d.users.map(function (u) {
-        return "<tr><td>" + u.id + "</td><td>" + esc(u.email) + (u.is_admin ? ' <span class="badge b-pre">admin</span>' : "") + (u.blocked ? ' <span class="badge b-out">blocked</span>' : "") + "</td><td>" + money(u.balance) + "</td><td>" + dt(u.created_at) +
-          '</td><td><button class="btn btn-ghost btn-sm" data-a="adj" data-id="' + u.id + '">Adjust balance</button> <button class="btn btn-ghost btn-sm" data-a="rst" data-id="' + u.id + '">Reset link</button> <button class="btn btn-ghost btn-sm" data-a="blk" data-id="' + u.id + '" data-b="' + (u.blocked ? 0 : 1) + '">' + (u.blocked ? "Unblock" : "Block") + "</button></td></tr>";
+        return "<tr><td>" + u.id + "</td><td>" + esc(u.email) + (u.is_admin ? ' <span class="badge b-pre">admin</span>' : "") + (u.is_support ? ' <span class="badge b-in">support</span>' : "") + (u.blocked ? ' <span class="badge b-out">blocked</span>' : "") + "</td><td>" + money(u.balance) + "</td><td>" + dt(u.created_at) +
+          '</td><td><button class="btn btn-ghost btn-sm" data-a="adj" data-id="' + u.id + '">Adjust balance</button> <button class="btn btn-ghost btn-sm" data-a="rst" data-id="' + u.id + '">Reset link</button> <button class="btn btn-ghost btn-sm" data-a="sup" data-id="' + u.id + '" data-on="' + (u.is_support ? 0 : 1) + '">' + (u.is_support ? "Remove support" : "Make support") + '</button> <button class="btn btn-ghost btn-sm" data-a="blk" data-id="' + u.id + '" data-b="' + (u.blocked ? 0 : 1) + '">' + (u.blocked ? "Unblock" : "Block") + "</button></td></tr>";
       }).join("") + "</table></div>";
       el.onclick = function (e) {
         var b = e.target.closest("[data-a]"); if (!b) return;
         var id = parseInt(b.dataset.id, 10);
         if (b.dataset.a === "adj") C.formModal("Adjust balance", [{ k: "amount", label: "Amount in USD (+ to add, − to deduct)", type: "number", step: "0.01" }, { k: "reason", label: "Reason", def: "adjust" }], {}, function (v) { return P("/api/admin/user/adjust", { id: id, amount: v.amount, reason: v.reason }).then(function () { ok(); reload(); }); });
         else if (b.dataset.a === "rst") P("/api/admin/user/reset-link", { id: id }).then(function (d) { C.formModal("Password reset link", [{ k: "l", label: "Send this link to " + d.email + " (valid for " + d.valid_minutes + " minutes, single use)" }], { l: location.origin + d.path }, function () { return Promise.resolve(); }); }).catch(function (x) { C.toast(x.message, true); });
+        else if (b.dataset.a === "sup") P("/api/admin/user/support", { id: id, on: parseInt(b.dataset.on, 10) }).then(function () { ok(); reload(); }).catch(function (x) { C.toast(x.message, true); });
         else P("/api/admin/user/block", { id: id, blocked: parseInt(b.dataset.b, 10) }).then(function () { ok(); reload(); }).catch(function (x) { C.toast(x.message, true); });
       };
     });
@@ -185,20 +331,22 @@
     return C.api("GET", "/api/admin/suppliers").then(function (d) {
       var F = function (editing) {
         return [{ k: "name", label: "Supplier name" },
-          { k: "kind", label: "API type", type: "select", options: [["prodseller", "ProdSeller (full order forwarding)"], ["generic", "Other (catalog import only)"]], def: "prodseller" },
-          { k: "base_url", label: "API base URL", help: "ProdSeller: https://prodseller.com/v1 (do not add /balance here)" },
+          { k: "kind", label: "API type", type: "select", options: [["prodseller", "ProdSeller (full order forwarding)"], ["buyer", "Buyer API (canboso: key + product_id purchase)"], ["generic", "Other (catalog import only)"]], def: "prodseller" },
+          { k: "base_url", label: "API base URL", help: "ProdSeller: https://prodseller.com/v1 (do not add /balance here). Buyer API: https://canboso.com (no path)" },
+          { k: "rate", label: "Supplier currency units per 1 USD (needed for Buyer API, e.g. 26000 for VND)", type: "number", step: "any", help: "Prices from the supplier are divided by this to get USD. Leave empty if the supplier already prices in USD." },
           { k: "auth_mode", label: "Authentication", type: "select", options: [["header", "API key in a header"], ["bearer", "Authorization: Bearer key"]] },
           { k: "auth_header", label: "Header name (header mode)", def: "X-API-Key" },
           { k: "api_key", label: editing ? "API key (leave blank to keep the saved key)" : "API key", type: "password", help: "Stored on the server only. It is never shown again after saving." },
-          { k: "auto_sync", label: "Keep prices and stock in sync every 10 minutes", type: "checkbox", def: 1 },
+          { k: "markup", label: "Your markup % added to the supplier price", type: "number", step: "0.1", def: 20, help: "Applied to every product that comes in automatically." },
+          { k: "auto_sync", label: "Bring in ALL its products automatically and keep prices and stock fresh (every 10 minutes)", type: "checkbox", def: 1 },
           { k: "active", label: "Enabled", type: "checkbox", def: 1 }];
       };
       el.innerHTML = '<div class="bar"><button class="btn btn-primary btn-sm" id="ns">+ Add supplier</button></div>' +
-        (d.suppliers.length ? '<div class="tbl card"><table><tr><th>Name</th><th>Base URL</th><th>Key</th><th>Status</th><th></th></tr>' + d.suppliers.map(function (x) {
-          return "<tr><td>" + esc(x.name) + '</td><td class="mono wrapc">' + esc(x.base_url) + '</td><td class="mono">' + (x.has_key ? esc(x.key_hint) : '<span class="muted">none</span>') + '</td><td><span class="badge ' + (x.active ? "b-in" : "b-out") + '">' + (x.active ? "enabled" : "off") + '</span></td><td>' +
-            '<button class="btn btn-primary btn-sm" data-a="imp" data-id="' + x.id + '">Import products</button> <button class="btn btn-ghost btn-sm" data-a="bal" data-id="' + x.id + '">Balance</button> <button class="btn btn-ghost btn-sm" data-a="test" data-id="' + x.id + '">Test</button> <button class="btn btn-ghost btn-sm" data-a="edit" data-id="' + x.id + '">Edit</button> <button class="btn btn-ghost btn-sm" data-a="del" data-id="' + x.id + '">Delete</button></td></tr>';
+        (d.suppliers.length ? '<div class="tbl card"><table><tr><th>Name</th><th>Base URL</th><th>Key</th><th>Status</th><th>Products</th><th></th></tr>' + d.suppliers.map(function (x) {
+          return "<tr><td>" + esc(x.name) + '</td><td class="mono wrapc">' + esc(x.base_url) + '</td><td class="mono">' + (x.has_key ? esc(x.key_hint) : '<span class="muted">none</span>') + '</td><td><span class="badge ' + (x.active ? "b-in" : "b-out") + '">' + (x.active ? "enabled" : "off") + '</span></td><td class="small">' + (x.synced_at ? esc(x.sync_note) + '<br><span class="muted">' + dt(x.synced_at) + "</span>" : '<span class="muted">' + (x.active && x.auto_sync ? "syncing soon…" : "not synced") + "</span>") + '</td><td>' +
+            '<button class="btn btn-primary btn-sm" data-a="sync" data-id="' + x.id + '">Sync now</button> <button class="btn btn-ghost btn-sm" data-a="imp" data-id="' + x.id + '">Import (manual)</button> <button class="btn btn-ghost btn-sm" data-a="bal" data-id="' + x.id + '">Balance</button> <button class="btn btn-ghost btn-sm" data-a="test" data-id="' + x.id + '">Test</button> <button class="btn btn-ghost btn-sm" data-a="edit" data-id="' + x.id + '">Edit</button> <button class="btn btn-ghost btn-sm" data-a="del" data-id="' + x.id + '">Delete</button></td></tr>';
         }).join("") + "</table></div>" : '<div class="empty">No supplier connected yet.</div>') +
-        '<p class="muted small" style="margin-top:12px">Add the API key given by your supplier. Use Test to check the connection: it sends one read-only GET request (for example /balance) and shows the response. Keys are stored on the server and are never displayed again.</p>';
+        '<p class="muted small" style="margin-top:12px">Add the API key given by your supplier and save: every product it offers is brought in automatically (no manual import) and refreshed every 10 minutes. Use Test to check the connection: it sends one read-only GET request (for example /balance) and shows the response. Keys are stored on the server and are never displayed again.</p>';
       C.api("GET", "/api/admin/supplier-orders").then(function (so) {
         var h = '<h3 style="margin:22px 0 8px">Orders sent to suppliers</h3>' + (so.items.length ? '<div class="tbl card"><table><tr><th>Order</th><th>Item</th><th>Supplier</th><th>Status</th><th>Cost</th><th>Profit</th><th></th></tr>' + so.items.map(function (i) {
           return "<tr><td>#" + i.order_id + "</td><td>" + esc(i.product_name) + " · " + esc(i.plan_name) + "</td><td>" + esc(i.sname) + "</td><td>" + supChip(i) + "</td><td>" + money(i.cost) + "</td><td>" + money(i.total - i.cost) + "</td><td>" +
@@ -213,9 +361,10 @@
         var id = parseInt(b.dataset.id, 10), x = d.suppliers.filter(function (s) { return s.id === id; })[0];
         if (b.dataset.a === "edit") C.formModal("Edit supplier", F(true), x, function (v) { v.id = id; return P("/api/admin/supplier", v).then(function () { ok(); reload(); }); });
         else if (b.dataset.a === "del") { if (confirm("Delete " + x.name + " and its saved key?")) P("/api/admin/supplier/delete", { id: id }).then(function () { ok("Deleted"); reload(); }); }
+        else if (b.dataset.a === "sync") P("/api/admin/supplier/sync", { id: id }).then(function () { ok("Syncing… refresh in a minute"); setTimeout(reload, 8000); }).catch(function (e2) { C.toast(e2.message, true); });
         else if (b.dataset.a === "imp") importFlow(x);
         else if (b.dataset.a === "bal") P("/api/admin/supplier/balance", { id: id }).then(function (t) { C.toast("Supplier balance: $" + t.balance + (t.username ? " (" + t.username + ")" : "")); });
-        else C.formModal("Test " + x.name, [{ k: "path", label: "Path to call (GET)", def: "/balance" }], { path: "/balance" }, function (v) {
+        else C.formModal("Test " + x.name, [{ k: "path", label: "Path to call (GET)", def: x.kind === "buyer" ? "/api/v2/telegram-buyer/products" : "/balance" }], { path: x.kind === "buyer" ? "/api/v2/telegram-buyer/products" : "/balance" }, function (v) {
           return P("/api/admin/supplier/test", { id: id, path: v.path }).then(function (t) {
             C.modal("<h3>Response " + t.status + (t.ok ? " ✓" : "") + '</h3>' + (t.status === 404 ? '<div class="note">This path does not exist on the supplier. Use <b>Import products</b> to search for the catalog path automatically, or check the base URL (many suppliers use a prefix such as /api/reseller).</div>' : "") + '<p class="muted small">' + esc(t.content_type) + (t.keys ? " · keys: " + esc(Array.isArray(t.keys) ? t.keys.join(", ") : t.keys) : "") + '</p><pre class="deliv">' + esc(t.preview) + "</pre>", { wide: true });
           });
@@ -240,7 +389,7 @@
       var b = this;
       C.busy(b, function () {
         return P("/api/admin/supplier/discover", { id: sup.id }).then(function (d) {
-          if (!d.found.length) { $("#fd", m.el).innerHTML = '<div class="note">No catalog found automatically. Enter the products path from your supplier\'s documentation below.</div>'; show("/products"); return; }
+          if (!d.found.length) { $("#fd", m.el).innerHTML = '<div class="note">No catalog found automatically. Enter the products path from your supplier\'s documentation below.</div>'; show(sup.kind === "buyer" ? "/api/v2/telegram-buyer/products" : "/products"); return; }
           $("#fd", m.el).innerHTML = '<p>Found: ' + d.found.map(function (x) { return '<button type="button" class="btn btn-ghost btn-sm" data-path="' + esc(x.path) + '">' + esc(x.path) + " (" + x.count + " products)</button>"; }).join(" ") + "</p>";
           show(d.found[0].path);
           $("#fd", m.el).onclick = function (e) { var p = e.target.closest("[data-path]"); if (p) show(p.dataset.path); };
@@ -290,17 +439,21 @@
         { k: "store_name", label: "Store name" },
         { k: "methods_enabled", label: "Enabled payment methods", help: "Comma-separated: upi,binance_id,usdt_bep20" },
         { k: "upi_id", label: "UPI ID (where users pay)" }, { k: "upi_name", label: "UPI account name" },
-        { k: "usd_inr_rate", label: "USD → INR rate", help: "Used to calculate the INR amount for UPI deposits" },
+        { k: "usd_inr_rate", label: "Conversion rate: ₹ per $1 (e.g. 100)", help: "₹100 = $1 when set to 100. Used for the ₹ prices users can switch to on the site and for the INR amount on UPI deposits." },
         { k: "google_client_id", label: "Google sign-in: OAuth Client ID", help: "From Google Cloud Console → Credentials → OAuth client ID (Web). Needs an https domain. Leave empty to hide the Google button." },
         { k: "firebase_api_key", label: "Firebase Web API key (optional)", help: "Firebase console → Project settings → General → Web API key. When set, Google users are also saved in that Firebase project (Authentication → Users), shared with any other site using it." },
-        { k: "upi_auto", label: "UPI auto-verify via email", help: "1 = on, 0 = off. Fill the mailbox details below." },
+        { k: "upi_auto", label: "UPI auto-verify via email", help: "Switches on by itself when you save the mailbox email + app password below. 1 = on, 0 = off." },
         { k: "imap_host", label: "UPI mailbox: IMAP host", help: "Gmail: imap.gmail.com" },
         { k: "imap_user", label: "UPI mailbox: email address", help: "The mailbox that receives your bank / FamPay credit alerts" },
         { k: "imap_pass", label: "UPI mailbox: app password", type: "password", secret: 1, help: "Gmail: turn on 2-step verification, then create an App password. Never your normal password. Leave empty to keep the saved one." },
         { k: "upi_alert_senders", label: "Bank alert sender(s)", help: "Comma-separated, e.g. alerts@yourbank.com or @yourbank.com. Only emails from these senders are trusted" },
         { k: "upi_require_dkim", label: "Require sender DKIM check", help: "1 = accept only emails that pass DKIM (recommended)" },
+        { k: "support_telegram", label: "Support: Telegram username", help: "Only the username, e.g. vaultsupport (a t.me link also works). Leave empty to hide Telegram." },
+        { k: "support_whatsapp", label: "Support: WhatsApp number", help: "With country code, e.g. 919876543210. Leave empty to hide WhatsApp." },
+        { k: "support_instagram", label: "Support: Instagram username", help: "Only the username. Leave empty to hide Instagram." },
+        { k: "support_email", label: "Support: email address", help: "Leave empty to hide email." },
         { k: "binance_id", label: "Binance ID (Pay ID)" },
-        { k: "binance_auto", label: "Binance auto-verify via API", help: "1 = on. Fill the API key and secret below." },
+        { k: "binance_auto", label: "Binance auto-verify via API", help: "Switches on by itself when you save the API key + secret below. 1 = on, 0 = off." },
         { k: "binance_api_key", label: "Binance API key", type: "password", secret: 1, help: "Create a key with only Enable Reading ticked (no trading, no withdrawals). Leave empty to keep the saved one." },
         { k: "binance_api_secret", label: "Binance API secret", type: "password", secret: 1, help: "Leave empty to keep the saved one." },
         { k: "usdt_address", label: "USDT BEP20 wallet address (0x…)", help: "Public address only. Never enter a private key here." },
@@ -311,13 +464,18 @@
         { k: "support_text", label: "Support text (shown on the Support page)", type: "textarea", rows: 3 }, { k: "support_url", label: "Support link (https://… optional)" },
         { k: "site_url", label: "Site URL (used in password-reset emails)", help: "For example https://yourdomain.com. Emails are sent only when SMTP is configured on the server." }];
       el.innerHTML = '<div class="card"><div class="orow"><h3>Settings</h3><button class="btn btn-primary btn-sm" id="es">Edit</button></div><div class="tbl"><table>' + F.map(function (f) { return "<tr><td>" + esc(f.label) + '</td><td class="mono wrapc">' + (f.secret ? (H[f.k] ? '<span class="badge b-in">' + esc(H[f.k]) + "</span>" : '<span class="muted">not set</span>') : (esc(s[f.k]) || '<span class="muted">—</span>')) + "</td></tr>"; }).join("") + "</table></div></div>";
-      $("#es", el).onclick = function () { C.formModal("Settings", F.map(function (f) { return f.secret ? Object.assign({}, f, { ph: H[f.k] ? H[f.k] + " (type to replace)" : "" }) : f; }), s, function (v) { return P("/api/admin/settings", v).then(function () { ok(); reload(); }); }); };
+      $("#es", el).onclick = function () { C.formModal("Settings", F.map(function (f) { return f.secret ? Object.assign({}, f, { ph: H[f.k] ? H[f.k] + " (type to replace)" : "" }) : f; }), s, function (v) { return P("/api/admin/settings", v).then(function (r) {
+        ok();
+        [r.mail, r.binance].forEach(function (t) { if (t) C.toast((t.ok ? "✓ " : "✗ ") + t.message, !t.ok); });
+        reload();
+      }); }); };
     });
   };
 
   C.me().then(function (u) {
     if (!u) { location.href = "account.html?next=admin.html"; return; }
-    if (!u.is_admin) { root.innerHTML = '<div class="empty">This page is for administrators only.</div>'; return; }
+    if (!u.is_admin && !u.is_support) { root.innerHTML = '<div class="empty">This page is for administrators only.</div>'; return; }
+    STAFF = !u.is_admin;
     shell();
   });
 })();

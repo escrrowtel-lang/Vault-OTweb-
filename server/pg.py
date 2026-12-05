@@ -151,7 +151,11 @@ class Connection:
     def _connect(self):
         if self._h:
             lib.PQfinish(self._h)
-        self._h = lib.PQconnectdb(self._conninfo.encode())
+        info = self._conninfo
+        for k, v in (("connect_timeout", "15"), ("keepalives", "1"), ("keepalives_idle", "30"), ("keepalives_interval", "10"), ("keepalives_count", "3")):
+            if k + "=" not in info and k + " =" not in info and not info.startswith(("postgres://", "postgresql://")):
+                info += " %s=%s" % (k, v)
+        self._h = lib.PQconnectdb(info.encode())
         if not self._h or lib.PQstatus(self._h) != CONNECTION_OK:
             msg = (lib.PQerrorMessage(self._h) or b"").decode("utf-8", "replace").strip() if self._h else "connect fail"
             if self._h:
@@ -161,6 +165,10 @@ class Connection:
         self.born = time.time()
         if self._schema:
             self._simple('SET search_path TO "%s"' % self._schema)
+        # a stuck query or lock must fail after a while instead of freezing the whole shop (nginx answers 504 after 60 s)
+        self._simple("SET statement_timeout=40000")
+        self._simple("SET lock_timeout=15000")
+        self._simple("SET idle_in_transaction_session_timeout=60000")
 
     def _check(self, res):
         st = lib.PQresultStatus(res)

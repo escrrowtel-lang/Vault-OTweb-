@@ -223,8 +223,46 @@ def poll_binance(conn, call=_binance_get):
     return n
 
 
+# ------------------------------------------------------------------ quick connection tests (used right after the admin saves credentials)
+def test_mail(conn):
+    s = get_settings(conn)
+    host, user, pw = cfg(s, "imap_host", "IMAP_HOST"), cfg(s, "imap_user", "IMAP_USER"), cfg(s, "imap_pass", "IMAP_PASS")
+    if not (host and user and pw):
+        return False, "Email or password missing"
+    try:
+        box = imaplib.IMAP4_SSL(host, int(os.environ.get("IMAP_PORT", "993")), timeout=20)
+        try:
+            box.login(user, pw)
+        finally:
+            try:
+                box.logout()
+            except Exception:
+                pass
+        return True, "Email connected"
+    except Exception as e:
+        msg = str(e)[:140]
+        if "AUTHENTICATIONFAILED" in msg.upper() or "invalid credentials" in msg.lower():
+            msg = "Login failed: use a Gmail App Password (not your normal password) and turn IMAP on"
+        return False, msg
+
+
+def test_binance(conn, call=_binance_get):
+    s = get_settings(conn)
+    key, secret = cfg(s, "binance_api_key", "BINANCE_API_KEY"), cfg(s, "binance_api_secret", "BINANCE_API_SECRET")
+    if not (key and secret):
+        return False, "API key or secret missing"
+    try:
+        out = call("/sapi/v1/pay/transactions", {"limit": 1}, key, secret)
+        if str(out.get("code")) != "000000":
+            return False, "Binance: %s" % str(out.get("message"))[:120]
+        return True, "Binance connected"
+    except Exception as e:
+        return False, "Binance: %s" % str(e)[:120]
+
+
 # ------------------------------------------------------------------ background
 STATUS = {"mail": "", "binance": "", "at": 0}
+WAKE = threading.Event()   # set to poll immediately (right after credentials are saved)
 
 
 def _loop():
@@ -246,7 +284,8 @@ def _loop():
             except Exception:
                 pass
             conn = None
-        time.sleep(int(os.environ.get("AUTOPAY_INTERVAL", "30")))
+        WAKE.wait(int(os.environ.get("AUTOPAY_INTERVAL", "30")))
+        WAKE.clear()
 
 
 def start():

@@ -82,7 +82,7 @@ def money(rows, keys):
 # ============================================================ PUBLIC / AUTH
 @route("GET", "/api/catalog", "pub")
 def api_catalog(r):
-    return {"categories": store.public_catalog(r.conn)}
+    return {"categories": store.public_catalog(r.conn), "apps": store.public_apps(r.conn)}
 
 
 @route("GET", "/api/settings", "pub")
@@ -95,15 +95,55 @@ def api_settings(r):
         "upi_id": s["upi_id"] if "upi" in en else "", "upi_name": s["upi_name"],
         "binance_id": s["binance_id"] if "binance_id" in en else "",
         "usdt_address": s["usdt_address"] if "usdt_bep20" in en else "",
-        "support_text": s["support_text"], "support_url": s["support_url"],
+        "support_text": s["support_text"], "support_url": s["support_url"], "contacts": _contacts(s),
         "google_client_id": s.get("google_client_id", ""),
         "upi_auto": s["upi_auto"] == "1" and bool(autopay.cfg(s, "imap_user", "IMAP_USER")),
         "binance_auto": s["binance_auto"] == "1" and bool(autopay.cfg(s, "binance_api_key", "BINANCE_API_KEY")),
     }
 
 
+def _contacts(s):
+    """Support contacts the admin filled in -> [{kind,label,value,url}]; empty ones are never shown."""
+    out = []
+    tg = (s.get("support_telegram") or "").strip()
+    if tg:
+        out.append({"kind": "telegram", "label": "Telegram", "value": "@" + tg, "url": "https://t.me/" + tg})
+    wa = (s.get("support_whatsapp") or "").strip()
+    if wa:
+        out.append({"kind": "whatsapp", "label": "WhatsApp", "value": "+" + wa, "url": "https://wa.me/" + wa})
+    ig = (s.get("support_instagram") or "").strip()
+    if ig:
+        out.append({"kind": "instagram", "label": "Instagram", "value": "@" + ig, "url": "https://instagram.com/" + ig})
+    em = (s.get("support_email") or "").strip()
+    if em:
+        out.append({"kind": "email", "label": "Email", "value": em, "url": "mailto:" + em})
+    return out
+
+
+def _clean_contact(k, v):
+    """Accepts a plain handle, @handle or a full link and stores just the handle / number."""
+    if not v:
+        return ""
+    if k == "support_email":
+        if not re.match(r"^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$", v):
+            raise ApiError(400, "Enter a valid support email")
+        return v
+    if k == "support_whatsapp":
+        m = re.search(r"wa\.me/\+?(\d+)", v)
+        d = m.group(1) if m else re.sub(r"[\s+()-]", "", v)
+        if not re.match(r"^\d{7,15}$", d):
+            raise ApiError(400, "WhatsApp number: digits with country code, e.g. 919876543210")
+        return d
+    host = "t.me" if k == "support_telegram" else "instagram.com"
+    m = re.match(r"^(?:https?://)?(?:www\.)?%s/@?([A-Za-z0-9_.]+)/?(?:\?.*)?$" % re.escape(host), v)
+    h = m.group(1) if m else v.lstrip("@")
+    if not re.match(r"^[A-Za-z0-9_.]{3,64}$", h):
+        raise ApiError(400, "Enter just the username, e.g. mystore (no spaces)")
+    return h
+
+
 def _user_json(u):
-    return {"id": u["id"], "email": u["email"], "name": u["name"], "is_admin": bool(u["is_admin"]),
+    return {"id": u["id"], "email": u["email"], "name": u["name"], "is_admin": bool(u["is_admin"]), "is_support": bool(u["is_support"]),
             "balance": u["balance"] / 100, "ref_code": u["ref_code"], "created_at": u["created_at"]}
 
 
@@ -335,16 +375,31 @@ def adm_stats(r):
     }
 
 
-@route("GET", "/api/admin/catalog", "admin")
+@route("GET", "/api/product-desc", "pub")
+def api_product_desc(r):
+    """Full description of one product (the catalog list only carries the first 180 characters, so it stays small over a slow link)."""
+    row = r.conn.execute("SELECT description FROM products WHERE id=? AND active=1", (_int(r.params.get("id")),)).fetchone()
+    return {"description": row["description"] if row else ""}
+
+
+@route("GET", "/api/admin/product-desc", "staff")
+def adm_product_desc(r):
+    row = r.conn.execute("SELECT description FROM products WHERE id=?", (_int(r.params.get("id")),)).fetchone()
+    return {"description": row["description"] if row else ""}
+
+
+@route("GET", "/api/admin/catalog", "staff")
 def adm_catalog(r):
     inv = store.stock_map(r.conn)
-    prods = store._group(r.conn.execute("SELECT * FROM products ORDER BY position,id").fetchall(), "category_id")
+    prods = store._group(r.conn.execute("SELECT id,category_id,name,image,glyph,color,mode,quick_drop,position,active,app_id,pinned,owner_id,substr(description,1,180) AS description FROM products ORDER BY position,id").fetchall(), "category_id")
     vars_ = store._group(r.conn.execute("SELECT * FROM variations ORDER BY position,id").fetchall(), "product_id")
     out = []
     for c in r.conn.execute("SELECT * FROM categories ORDER BY position,id").fetchall():
         cd = rowdict(c)
         cd["products"] = []
         for p in prods.get(c["id"], []):
+            if not r.user["is_admin"] and p["owner_id"] not in (0, None, r.user["id"]):
+                continue  # support staff never see other resellers' products
             pd = rowdict(p)
             pd["variations"] = []
             for v in vars_.get(p["id"], []):
@@ -354,7 +409,226 @@ def adm_catalog(r):
                 pd["variations"].append(vd)
             cd["products"].append(pd)
         out.append(cd)
-    return {"categories": out}
+    apps = [rowdict(a) for a in r.conn.execute("SELECT * FROM apps ORDER BY position,name,id").fetchall()]
+    counts = {}
+    for p in r.conn.execute("SELECT app_id FROM products WHERE app_id<>0").fetchall():
+        counts[p["app_id"]] = counts.get(p["app_id"], 0) + 1
+    for a in apps:
+        a["products"] = counts.get(a["id"], 0)
+    return {"categories": out, "apps": apps}
+
+
+# ---------------------------------------------------------------- resellers: support staff who sell their own products
+_MONEY = ("gross", "confirmed", "pending", "refunded", "paid", "requested", "balance")
+
+
+def _usd(d):
+    return {k: (v / 100 if k in _MONEY else v) for k, v in d.items()}
+
+
+def _own_variation(r, vid):
+    row = r.conn.execute("SELECT p.owner_id FROM variations v JOIN products p ON p.id=v.product_id WHERE v.id=?", (vid,)).fetchone()
+    if not row or row["owner_id"] not in (0, None, r.user["id"]):  # own products or the store's own (no reseller)
+        raise ApiError(403, "You can only manage your own products")
+
+
+def _profile(conn, uid):
+    u = conn.execute("SELECT id,email,name,reseller_cut FROM users WHERE id=?", (uid,)).fetchone()
+    if not u:
+        raise ApiError(404, "User not found")
+    sold = {x["pid"]: x for x in conn.execute(
+        "SELECT v.product_id pid, COALESCE(SUM(o.qty),0) q, COALESCE(SUM(o.owner_earn),0) earn FROM orders o JOIN variations v ON v.id=o.variation_id "
+        "WHERE o.owner_id=? AND o.status='completed' GROUP BY v.product_id", (uid,)).fetchall()}
+    prods = []
+    for p in conn.execute("SELECT p.id,p.name,p.active,c.name AS category FROM products p JOIN categories c ON c.id=p.category_id WHERE p.owner_id=? ORDER BY p.id DESC", (uid,)).fetchall():
+        sd = sold.get(p["id"])
+        prods.append({"id": p["id"], "name": p["name"], "active": bool(p["active"]), "category": p["category"],
+                      "sold": sd["q"] if sd else 0, "earned": (sd["earn"] if sd else 0) / 100})
+    sales = [{"id": o["id"], "product": o["product_name"], "plan": o["plan_name"], "qty": o["qty"], "total": o["total"] / 100, "earn": o["owner_earn"] / 100,
+              "status": o["status"], "at": o["created_at"]} for o in conn.execute(
+        "SELECT id,product_name,plan_name,qty,total,owner_earn,status,created_at FROM orders WHERE owner_id=? ORDER BY id DESC LIMIT 40", (uid,)).fetchall()]
+    pays = [{"id": x["id"], "amount": x["amount"] / 100, "note": x["note"], "status": x["status"], "admin_note": x["admin_note"], "at": x["created_at"], "paid_at": x["paid_at"]}
+            for x in conn.execute("SELECT id,amount,note,status,admin_note,created_at,paid_at FROM payouts WHERE owner_id=? ORDER BY id DESC LIMIT 50", (uid,)).fetchall()]
+    return {"user": {"id": u["id"], "email": u["email"], "name": u["name"], "cut": u["reseller_cut"], "share": 100 - u["reseller_cut"]},
+            "totals": _usd(store.reseller_total(conn, uid)), "products": prods, "sales": sales, "payouts": pays}
+
+
+@route("GET", "/api/staff/profile", "staff")
+def staff_profile(r):
+    return _profile(r.conn, r.user["id"])
+
+
+@route("GET", "/api/staff/meta", "staff")
+def staff_meta(r):
+    return {"categories": [{"id": c["id"], "name": c["name"]} for c in r.conn.execute("SELECT id,name FROM categories WHERE active=1 ORDER BY position,id").fetchall()],
+            "apps": [{"id": a["id"], "name": a["name"]} for a in r.conn.execute("SELECT id,name FROM apps WHERE active=1 ORDER BY name").fetchall()]}
+
+
+@route("POST", "/api/staff/product", "staff")
+def staff_product(r):
+    if not r.user["is_support"]:
+        raise ApiError(403, "Support access required")
+    cat, name = r.need("category_id", "name")
+    b = r.body
+    app_id = _int(b.get("app_id"))
+    if app_id and not r.conn.execute("SELECT 1 FROM apps WHERE id=?", (app_id,)).fetchone():
+        raise ApiError(404, "App not found")
+    if not r.conn.execute("SELECT 1 FROM categories WHERE id=?", (_int(cat),)).fetchone():
+        raise ApiError(404, "Category not found")
+    vals = (_int(cat), str(name).strip()[:100], str(b.get("description", ""))[:4000], _image(b.get("image")), _b(b.get("active", 1)), app_id)
+    if b.get("id"):
+        cur = r.conn.execute("UPDATE products SET category_id=?,name=?,description=?,image=?,active=?,app_id=? WHERE id=? AND owner_id=?", vals + (_int(b["id"]), r.user["id"]))
+        if cur.rowcount == 0:
+            raise ApiError(403, "You can only edit your own products")
+    else:  # reseller products are always inventory based (the reseller adds the accounts/keys, delivery is automatic)
+        r.conn.execute("INSERT INTO products(category_id,name,description,image,active,app_id,mode,owner_id) VALUES(?,?,?,?,?,?,'auto',?)", vals + (r.user["id"],))
+    store.audit(r.conn, r.user["id"], "reseller_product", str(name).strip()[:60])
+    return {"ok": True}
+
+
+@route("POST", "/api/staff/variation", "staff")
+def staff_variation(r):
+    if not r.user["is_support"]:
+        raise ApiError(403, "Support access required")
+    pid, name, price = r.need("product_id", "name", "price")
+    b = r.body
+    if not r.conn.execute("SELECT 1 FROM products WHERE id=? AND owner_id=?", (_int(pid), r.user["id"])).fetchone():
+        raise ApiError(403, "You can only manage your own products")
+    mn, mx = max(1, _int(b.get("min_qty"), 1)), max(1, _int(b.get("max_qty"), 1))
+    if mx < mn:
+        raise ApiError(400, "Max quantity cannot be less than min quantity")
+    cents = to_cents(price)
+    if cents <= 0:
+        raise ApiError(400, "Enter a price above zero")
+    if b.get("id"):
+        cur = r.conn.execute("UPDATE variations SET name=?,price=?,min_qty=?,max_qty=?,active=? WHERE id=? AND product_id=?",
+                             (str(name).strip()[:60], cents, mn, mx, _b(b.get("active", 1)), _int(b["id"]), _int(pid)))
+        if cur.rowcount == 0:
+            raise ApiError(404, "Plan not found")
+    else:
+        r.conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock,position,active) VALUES(?,?,?,?,?,0,0,?)",
+                       (_int(pid), str(name).strip()[:60], cents, mn, mx, _b(b.get("active", 1))))
+    return {"ok": True}
+
+
+@route("POST", "/api/staff/quickadd", "staff")
+def quick_add(r):
+    """One shot for admin and resellers: a product in any app, with its own description, several plans (price + qty) and inventory per plan."""
+    b = r.body
+    is_admin = bool(r.user["is_admin"])
+    if not is_admin and not r.user["is_support"]:
+        raise ApiError(403, "Support access required")
+    (name,) = r.need("name")
+    name = str(name).strip()[:100]
+    plans = b.get("plans")
+    if not isinstance(plans, list) or not plans or len(plans) > 20:
+        raise ApiError(400, "Add at least one plan (up to 20)")
+    app_id = _int(b.get("app_id"))
+    app = r.conn.execute("SELECT id,name FROM apps WHERE id=?", (app_id,)).fetchone() if app_id else None
+    if app_id and not app:
+        raise ApiError(404, "App not found")
+    cat = _int(b.get("category_id"))
+    if not cat:  # not asked: reuse the category the app's other products sit in, else the first one
+        row = r.conn.execute("SELECT category_id FROM products WHERE app_id=? AND category_id IN (SELECT id FROM categories) LIMIT 1", (app_id,)).fetchone() if app_id else None
+        row = row or r.conn.execute("SELECT id AS category_id FROM categories ORDER BY position,id LIMIT 1").fetchone()
+        if not row:
+            raise ApiError(400, "Create a category first")
+        cat = row["category_id"]
+    elif not r.conn.execute("SELECT 1 FROM categories WHERE id=?", (cat,)).fetchone():
+        raise ApiError(404, "Category not found")
+    clean = []
+    for pl in plans:
+        pn, price = str(pl.get("name", "")).strip()[:60], to_cents(pl.get("price"))
+        if not pn or price <= 0:
+            raise ApiError(400, "Every plan needs a name and a price above zero")
+        mn, mx = max(1, _int(pl.get("min_qty"), 1)), max(1, _int(pl.get("max_qty"), 1))
+        if mx < mn:
+            raise ApiError(400, "Max quantity cannot be less than min quantity (%s)" % pn)
+        clean.append((pn, price, mn, mx, [l for l in str(pl.get("items", "")).splitlines() if l.strip()]))
+    owner = 0 if is_admin else r.user["id"]
+    with tx(r.conn):
+        cur = r.conn.execute("INSERT INTO products(category_id,name,description,image,glyph,color,mode,active,app_id,owner_id) VALUES(?,?,?,?,?,?,'auto',?,?,?)",
+                             (cat, name, str(b.get("description", ""))[:4000], _image(b.get("image")), "star", "#0ea5e9", _b(b.get("active", 1)), app_id, owner))
+        pid = cur.lastrowid
+        vids = []
+        for i, (pn, price, mn, mx, _items) in enumerate(clean):
+            vids.append(r.conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock,position,active) VALUES(?,?,?,?,?,0,?,1)", (pid, pn, price, mn, mx, i)).lastrowid)
+    added = 0
+    for vid, c in zip(vids, clean):
+        if c[4]:
+            added += store.add_inventory(r.conn, vid, c[4])["added"]
+    store.audit(r.conn, r.user["id"], "quick_add", "%s (%d plans, %d items)" % (name[:50], len(clean), added))
+    return {"ok": True, "product_id": pid, "plans": len(clean), "items_added": added, "app": app["name"] if app else ""}
+
+
+@route("POST", "/api/staff/payout", "staff")
+def staff_payout(r):
+    if not r.user["is_support"]:
+        raise ApiError(403, "Support access required")
+    amount, note = r.need("amount", "note")
+    cents = to_cents(amount)
+    note = str(note).strip()[:200]
+    if cents <= 0 or not note:
+        raise ApiError(400, "Enter the amount and where we should pay you (UPI id, bank or wallet)")
+    with tx(r.conn):
+        bal = store.reseller_total(r.conn, r.user["id"])["balance"]
+        if cents > bal:
+            raise ApiError(400, "You can withdraw at most $%.2f right now (confirmed sales minus earlier payouts)" % (bal / 100))
+        r.conn.execute("INSERT INTO payouts(owner_id,amount,note,status,created_at) VALUES(?,?,?,'requested',?)", (r.user["id"], cents, note, store.now()))
+    store.audit(r.conn, r.user["id"], "payout_request", "$%.2f" % (cents / 100))
+    return {"ok": True}
+
+
+@route("GET", "/api/admin/resellers", "admin")
+def adm_resellers(r):
+    tot = store.reseller_totals(r.conn)
+    out = []
+    for u in r.conn.execute("SELECT id,email,name,reseller_cut FROM users WHERE is_support=1 ORDER BY id").fetchall():
+        d = _usd(tot.get(u["id"]) or store.reseller_total(r.conn, u["id"]))
+        d.update({"id": u["id"], "email": u["email"], "name": u["name"], "cut": u["reseller_cut"]})
+        out.append(d)
+    pend = [{"id": x["id"], "email": x["email"], "amount": x["amount"] / 100, "note": x["note"], "at": x["created_at"]} for x in r.conn.execute(
+        "SELECT p.id,u.email,p.amount,p.note,p.created_at FROM payouts p JOIN users u ON u.id=p.owner_id WHERE p.status='requested' ORDER BY p.id").fetchall()]
+    return {"resellers": out, "requests": pend}
+
+
+@route("GET", "/api/admin/reseller", "admin")
+def adm_reseller(r):
+    return _profile(r.conn, _int(r.params.get("id")))
+
+
+@route("POST", "/api/admin/reseller/cut", "admin")
+def adm_reseller_cut(r):
+    uid, cut = r.need("id", "cut")
+    c = _int(cut, -1)
+    if not 0 <= c <= 100:
+        raise ApiError(400, "Enter a percentage from 0 to 100")
+    r.conn.execute("UPDATE users SET reseller_cut=? WHERE id=?", (c, _int(uid)))
+    store.audit(r.conn, r.user["id"], "reseller_cut", "user #%s keeps %d%%" % (_int(uid), c))
+    return {"ok": True}
+
+
+@route("POST", "/api/admin/payout/pay", "admin")
+def adm_payout_pay(r):
+    (pid,) = r.need("id")
+    with tx(r.conn):
+        cur = r.conn.execute("UPDATE payouts SET status='paid', paid_at=?, admin_note=? WHERE id=? AND status='requested'", (store.now(), str(r.body.get("note", ""))[:200], _int(pid)))
+        if cur.rowcount == 0:
+            raise ApiError(409, "This request was already handled")
+    store.audit(r.conn, r.user["id"], "payout_paid", "payout #%s" % _int(pid))
+    return {"ok": True}
+
+
+@route("POST", "/api/admin/payout/reject", "admin")
+def adm_payout_reject(r):
+    (pid,) = r.need("id")
+    with tx(r.conn):
+        cur = r.conn.execute("UPDATE payouts SET status='rejected', admin_note=? WHERE id=? AND status='requested'", (str(r.body.get("note", ""))[:200], _int(pid)))
+        if cur.rowcount == 0:
+            raise ApiError(409, "This request was already handled")
+    store.audit(r.conn, r.user["id"], "payout_rejected", "payout #%s" % _int(pid))
+    return {"ok": True}
+
 
 
 def _b(v):
@@ -395,6 +669,63 @@ def adm_category(r):
     return {"ok": True}
 
 
+@route("POST", "/api/admin/app", "staff")
+def adm_app(r):
+    """Create or edit an app (brand). One logo here is shown on all of its products."""
+    b = r.body
+    if not r.user["is_admin"]:  # support staff: only the picture of an existing app
+        if not b.get("id"):
+            raise ApiError(403, "Support can only change the picture of an existing app")
+        r.conn.execute("UPDATE apps SET image=? WHERE id=?", (_image(b.get("image")), _int(b["id"])))
+        store.audit(r.conn, r.user["id"], "app_image", "app #%s (support)" % _int(b["id"]))
+        return {"ok": True}
+    (name,) = r.need("name")
+    if not str(name).strip():
+        raise ApiError(400, "Name is required")
+    vals = (str(name).strip()[:60], str(b.get("emoji", ""))[:8], _int(b.get("position")), _b(b.get("active", 1)), _image(b.get("image")), _b(b.get("pinned")))
+    if b.get("id"):
+        r.conn.execute("UPDATE apps SET name=?,emoji=?,position=?,active=?,image=?,pinned=? WHERE id=?", vals + (_int(b["id"]),))
+    else:
+        r.conn.execute("INSERT INTO apps(name,emoji,position,active,image,pinned) VALUES(?,?,?,?,?,?)", vals)
+    return {"ok": True}
+
+
+@route("POST", "/api/admin/app/delete", "admin")
+def adm_app_delete(r):
+    (aid,) = r.need("id")
+    r.conn.execute("UPDATE products SET app_id=0 WHERE app_id=?", (_int(aid),))
+    r.conn.execute("DELETE FROM apps WHERE id=?", (_int(aid),))
+    store.audit(r.conn, r.user["id"], "app_delete", str(_int(aid)))
+    return {"ok": True}
+
+
+@route("POST", "/api/admin/apps/seed", "admin")
+def adm_apps_seed(r):
+    added, updated = store.seed_apps(r.conn, db.UPLOAD_DIR)
+    assigned = store.auto_assign_apps(r.conn)
+    store.audit(r.conn, r.user["id"], "apps_seed", "%d added, %d products assigned" % (added, assigned))
+    return {"ok": True, "added": added, "updated": updated, "assigned": assigned}
+
+
+@route("POST", "/api/admin/apps/auto-assign", "admin")
+def adm_apps_assign(r):
+    n = store.auto_assign_apps(r.conn)
+    store.audit(r.conn, r.user["id"], "apps_auto_assign", "%d products" % n)
+    left = [x["name"] for x in r.conn.execute("SELECT name FROM products WHERE app_id=0 ORDER BY id").fetchall()]
+    total_in_apps = r.conn.execute("SELECT COUNT(*) FROM products WHERE app_id<>0").fetchone()[0]
+    return {"ok": True, "assigned": n, "in_apps": total_in_apps, "without_app": len(left), "examples": left[:40]}
+
+
+@route("POST", "/api/admin/apps/clean", "admin")
+def adm_apps_clean(r):
+    """Delete every app that has no product (they are never shown to customers anyway); the ready-made list can be added again any time."""
+    rows = r.conn.execute("SELECT id FROM apps WHERE id NOT IN (SELECT app_id FROM products WHERE app_id<>0)").fetchall()
+    for a in rows:
+        r.conn.execute("DELETE FROM apps WHERE id=?", (a["id"],))
+    store.audit(r.conn, r.user["id"], "apps_clean", "%d apps" % len(rows))
+    return {"ok": True, "removed": len(rows)}
+
+
 @route("POST", "/api/admin/product", "admin")
 def adm_product(r):
     cat, name = r.need("category_id", "name")
@@ -402,16 +733,19 @@ def adm_product(r):
     mode = b.get("mode", "auto")
     if mode not in ("auto", "manual"):
         raise ApiError(400, "Invalid mode")
+    app_id = _int(b.get("app_id"))
+    if app_id and not r.conn.execute("SELECT 1 FROM apps WHERE id=?", (app_id,)).fetchone():
+        raise ApiError(404, "App not found")
     vals = (_int(cat), str(name).strip()[:100], str(b.get("description", ""))[:4000], _image(b.get("image")),
             str(b.get("glyph", "star"))[:20], _color(b.get("color")), mode, _b(b.get("quick_drop")),
-            _int(b.get("position")), _b(b.get("active", 1)))
+            _int(b.get("position")), _b(b.get("active", 1)), app_id, _b(b.get("pinned")))
     if not r.conn.execute("SELECT 1 FROM categories WHERE id=?", (_int(cat),)).fetchone():
         raise ApiError(404, "Category not found")
     if b.get("id"):
-        r.conn.execute("UPDATE products SET category_id=?,name=?,description=?,image=?,glyph=?,color=?,mode=?,quick_drop=?,position=?,active=? WHERE id=?",
+        r.conn.execute("UPDATE products SET category_id=?,name=?,description=?,image=?,glyph=?,color=?,mode=?,quick_drop=?,position=?,active=?,app_id=?,pinned=? WHERE id=?",
                        vals + (_int(b["id"]),))
     else:
-        r.conn.execute("INSERT INTO products(category_id,name,description,image,glyph,color,mode,quick_drop,position,active) VALUES(?,?,?,?,?,?,?,?,?,?)", vals)
+        r.conn.execute("INSERT INTO products(category_id,name,description,image,glyph,color,mode,quick_drop,position,active,app_id,pinned) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", vals)
     return {"ok": True}
 
 
@@ -436,15 +770,20 @@ def adm_variation(r):
     return {"ok": True}
 
 
-@route("POST", "/api/admin/inventory", "admin")
+@route("POST", "/api/admin/inventory", "staff")
 def adm_inv_add(r):
     vid, text = r.need("variation_id", "text")
+    if not r.user["is_admin"]:
+        _own_variation(r, _int(vid))
+        store.audit(r.conn, r.user["id"], "inventory_add", "variation #%s (support)" % _int(vid))
     return store.add_inventory(r.conn, _int(vid), str(text).splitlines())
 
 
-@route("GET", "/api/admin/inventory", "admin")
+@route("GET", "/api/admin/inventory", "staff")
 def adm_inv_list(r):
     vid = _int(r.params.get("variation_id"))
+    if not r.user["is_admin"]:
+        _own_variation(r, vid)
     rows = r.conn.execute("SELECT id,content,status,order_id FROM inventory WHERE variation_id=? ORDER BY id DESC LIMIT 500", (vid,)).fetchall()
     return {"items": [rowdict(x) for x in rows]}
 
@@ -515,7 +854,7 @@ def adm_decide(r):
 
 @route("GET", "/api/admin/users", "admin")
 def adm_users(r):
-    rows = r.conn.execute("SELECT id,email,name,is_admin,blocked,balance,created_at FROM users ORDER BY id DESC LIMIT 500").fetchall()
+    rows = r.conn.execute("SELECT id,email,name,is_admin,is_support,blocked,balance,created_at FROM users ORDER BY id DESC LIMIT 500").fetchall()
     return {"users": money(rows, ["balance"])}
 
 
@@ -554,6 +893,20 @@ def adm_reset_link(r):
 def adm_audit(r):
     rows = r.conn.execute("SELECT a.id,a.action,a.detail,a.created_at,u.email AS admin FROM audit a LEFT JOIN users u ON u.id=a.admin_id ORDER BY a.id DESC LIMIT 200").fetchall()
     return {"audit": [dict(x) for x in rows]}
+
+
+@route("POST", "/api/admin/user/support", "admin")
+def adm_support(r):
+    """Make a user a support staff member (can set app pictures and add inventory, nothing else) or take it away."""
+    uid, on = r.need("id", "on")
+    u = r.conn.execute("SELECT id,is_admin FROM users WHERE id=?", (_int(uid),)).fetchone()
+    if not u:
+        raise ApiError(404, "User not found")
+    if u["is_admin"]:
+        raise ApiError(400, "This user is already an administrator")
+    r.conn.execute("UPDATE users SET is_support=? WHERE id=?", (_b(on), u["id"]))
+    store.audit(r.conn, r.user["id"], "support_on" if _b(on) else "support_off", "user #%s" % u["id"])
+    return {"ok": True}
 
 
 @route("POST", "/api/admin/user/block", "admin")
@@ -600,7 +953,18 @@ def adm_supplier(r):
     sid = _int(r.body.get("id")) or None
     sid = suppliers.save(r.conn, r.body, sid)
     store.audit(r.conn, r.user["id"], "supplier_save", "supplier #%s" % sid)  # key never logged
+    fulfil.kick_sync(sid)  # all of its products appear within a minute, no manual import
     return {"id": sid}
+
+
+@route("POST", "/api/admin/supplier/sync", "admin")
+def adm_supplier_sync(r):
+    sid = _int(r.need("id")[0])
+    if not r.conn.execute("SELECT 1 FROM suppliers WHERE id=?", (sid,)).fetchone():
+        raise ApiError(404, "Supplier not found")
+    r.conn.execute("UPDATE suppliers SET sync_note='' WHERE id=? AND sync_note LIKE ?", (sid, suppliers.KEY_REJECTED + "%"))
+    fulfil.kick_sync(sid)
+    return {"ok": True}
 
 
 @route("POST", "/api/admin/supplier/delete", "admin")
@@ -650,6 +1014,8 @@ def adm_supplier_balance(r):
     row = r.conn.execute("SELECT * FROM suppliers WHERE id=?", (_int(r.need("id")[0]),)).fetchone()
     if not row:
         raise ApiError(404, "Supplier not found")
+    if row["kind"] == "buyer":
+        raise ApiError(400, "This supplier type has no balance endpoint. Use Test with the products path to check the key.")
     status, _, text = suppliers.request(row, "/balance", timeout=10)
     try:
         j = json.loads(text)
@@ -739,16 +1105,36 @@ def adm_settings_set(r):
                     raise ApiError(400, "Invalid sender list (comma-separated, e.g. alerts@bank.com or @bank.com)")
                 if k == "methods_enabled":
                     v = ",".join(x for x in v.split(",") if x in ("upi", "binance_id", "usdt_bep20"))
+                if k in ("support_telegram", "support_email", "support_instagram", "support_whatsapp"):
+                    v = _clean_contact(k, v)
                 if k == "site_url" and v and not re.match(r"^https?://[^\s/]+$", v.rstrip("/")):
                     raise ApiError(400, "Site URL must look like https://example.com")
                 if k in ("bsc_rpc", "support_url") and v and not v.startswith("https://"):
                     raise ApiError(400, "%s must start with https://" % k)
                 r.conn.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (k, v))
         store.audit(r.conn, r.user["id"], "settings_update", ",".join(k for k in r.body if k in allowed and not (k in db.SECRET_SETTINGS and not str(r.body[k]).strip())))
-    return {"ok": True}
+    # saving a login switches that auto-payment on straight away and checks it, so the admin sees at once if it works
+    out = {"ok": True}
+    touched_mail = any(str(r.body.get(k, "")).strip() for k in ("imap_user", "imap_pass"))
+    touched_bin = any(str(r.body.get(k, "")).strip() for k in ("binance_api_key", "binance_api_secret"))
+    if touched_mail or touched_bin:
+        flags = {}
+        if touched_mail:
+            flags["upi_auto"] = "1"
+        if touched_bin:
+            flags["binance_auto"] = "1"
+        with tx(r.conn):
+            for k, v in flags.items():
+                r.conn.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (k, v))
+        if touched_mail:
+            out["mail"] = dict(zip(("ok", "message"), autopay.test_mail(r.conn)))
+        if touched_bin:
+            out["binance"] = dict(zip(("ok", "message"), autopay.test_binance(r.conn)))
+        autopay.WAKE.set()
+    return out
 
 
-@route("POST", "/api/admin/upload", "admin")
+@route("POST", "/api/admin/upload", "staff")
 def adm_upload(r):
     (data,) = r.need("data")
     try:
@@ -871,14 +1257,28 @@ class Handler(BaseHTTPRequestHandler):
                     raise ApiError(400, "Invalid JSON")
                 if not isinstance(body, dict):
                     raise ApiError(400, "A JSON object is required")
+            hit = store.PUBLIC_CACHE.get(path) if method == "GET" and level == "pub" and not params else None
+            if hit and hit[0] == 0 and hit[2] < 3:
+                hit = None  # a change happened and the page builds fast: rebuild it now so the change shows at once
+            if hit:  # an old copy is better than a slow page: serve it at once, rebuild in the background when it is stale
+                if time.time() - hit[0] >= store.PUBLIC_TTL:
+                    store.refresh_public(path, PUBLIC_BUILD[path], connect)
+                return self.send_json(200, hit[1])
+            t_req = time.time()
             conn = connect()
             user = store.user_by_token(conn, self.cookie_token())
-            if level in ("user", "admin") and not user:
+            if level in ("user", "admin", "staff") and not user:
                 raise ApiError(401, "Please sign in first")
             if level == "admin" and not user["is_admin"]:
                 raise ApiError(403, "Administrator access required")
+            if level == "staff" and not (user["is_admin"] or user["is_support"]):
+                raise ApiError(403, "Administrator or support access required")
             req = Req(self, params, body, user, conn, self.client_ip())
             out = fn(req)
+            if method == "POST":
+                store.clear_public_cache()  # any change (admin edit, purchase, deposit…) shows up immediately
+            elif level == "pub" and not params and path in ("/api/catalog", "/api/settings") and not req.set_cookie:
+                store.PUBLIC_CACHE[path] = (time.time(), out, time.time() - t_req)
             self.send_json(200, out, cookie=req.set_cookie)
         except ApiError as e:
             if not self._body_read:
@@ -926,8 +1326,21 @@ class Handler(BaseHTTPRequestHandler):
         self.handle_any("POST")
 
 
+class _Q:  # the little bit of a request that a public page builder needs
+    def __init__(self, conn):
+        self.conn, self.user, self.set_cookie = conn, None, None
+
+
+PUBLIC_BUILD = {
+    "/api/catalog": lambda conn: {"categories": store.public_catalog(conn), "apps": store.public_apps(conn)},
+    "/api/settings": lambda conn: api_settings(_Q(conn)),
+}
+
+
 def main():
     db.init()
+    for _p in PUBLIC_BUILD:  # build the shop pages right at start, so the first visitor does not wait
+        store.refresh_public(_p, PUBLIC_BUILD[_p], connect)
     autopay.start()
     fulfil.start()
     host, port = os.environ.get("HOST", "127.0.0.1"), int(os.environ.get("PORT", "8000"))

@@ -3,7 +3,8 @@
   python3 server/manage.py create-admin you@example.com      (prompts for the password; it is not shown on screen)
   python3 server/manage.py set-password you@example.com
   python3 server/manage.py delete-user you@example.com       (account + uski orders/wallet/sessions hata deta hai)
-  python3 server/manage.py seed-apps [--show]                (50+ OTT/music/AI/VPN app categories + icons; hidden unless --show)
+  python3 server/manage.py seed-apps                         (60+ OTT/music/AI/VPN apps + logos into the Apps list)
+  python3 server/manage.py seed-apps --categories [--show]   (old way: one hidden category per app)
   python3 server/manage.py seed-demo                         (sirf layout dekhne ke liye DEMO products)
   python3 server/manage.py migrate-sqlite /path/store.db     (purana SQLite data -> Postgres/Supabase; DATABASE_URL set ho)
   python3 server/manage.py backup-json /path/backup.json     (poora backup, SQLite ya Postgres dono se)
@@ -142,6 +143,56 @@ def main():
             conn.execute("UPDATE users SET referred_by=NULL WHERE referred_by=?", (uid,))
             conn.execute("DELETE FROM users WHERE id=?", (uid,))
             print("User deleted:", sys.argv[2])
+        elif cmd == "diag":
+            import time
+            import store
+            print("database:", "Postgres (remote)" if os.environ.get("DATABASE_URL") else "SQLite (this machine)", flush=True)
+            for label, sql in (("categories", "SELECT COUNT(*) FROM categories"), ("apps", "SELECT COUNT(*) FROM apps"), ("products", "SELECT COUNT(*) FROM products"),
+                               ("active products", "SELECT COUNT(*) FROM products WHERE active=1"), ("variations", "SELECT COUNT(*) FROM variations"),
+                               ("supplier items", "SELECT COUNT(*) FROM supplier_items")):
+                t = time.time()
+                n = conn.execute(sql).fetchone()[0]
+                print("%-16s %6d   (%.2fs)" % (label, n, time.time() - t), flush=True)
+            for label, sql in (("products rows", "SELECT id,category_id,name,description,image,glyph,color,mode,app_id,pinned FROM products WHERE active=1"),
+                               ("variations rows", "SELECT id,product_id,name,price,stock,min_qty,max_qty FROM variations WHERE active=1"),
+                               ("inventory groups", "SELECT variation_id, COUNT(*) n FROM inventory WHERE status='available' GROUP BY variation_id"),
+                               ("apps rows", "SELECT * FROM apps WHERE active=1")):
+                t = time.time()
+                rows = conn.execute(sql).fetchall()
+                print("query %-17s %5d rows  %.2fs" % (label, len(rows), time.time() - t), flush=True)
+            t = time.time()
+            cat = store.public_catalog(conn)
+            print("public_catalog: %d categories, %d products, %.2fs" % (len(cat), sum(len(c["products"]) for c in cat), time.time() - t), flush=True)
+        elif cmd == "sync-suppliers":
+            import time, json
+            import suppliers
+            for sup in conn.execute("SELECT * FROM suppliers WHERE active=1").fetchall():
+                print("== %s (%s, %s)" % (sup["name"], sup["kind"], sup["base_url"]), flush=True)
+                path = sup["catalog_path"] or suppliers.BUYER_CATALOG
+                t = time.time()
+                try:
+                    st, ct, body = suppliers.request(sup, path, timeout=240, limit=25_000_000)
+                except Exception as e:
+                    print("download failed after %.1fs: %s" % (time.time() - t, getattr(e, "msg", e)))
+                    continue
+                print("download: HTTP %s, %d KB, %.1fs" % (st, len(body) // 1024, time.time() - t), flush=True)
+                try:
+                    j = json.loads(body)
+                except ValueError:
+                    print("not JSON; starts with:", body[:200].replace(sup["api_key"] or "~", "[hidden]"))
+                    continue
+                prods = j.get("products") if isinstance(j, dict) else j
+                if isinstance(prods, list) and prods and isinstance(prods[0], dict):
+                    first = {k: (v if not isinstance(v, str) else v[:60]) for k, v in prods[0].items() if k != "description"}
+                    print("products in response:", len(prods), "| first product:", json.dumps(first, ensure_ascii=False)[:900])
+                items = suppliers.normalize(j, False, None if str(j.get("walletCurrency", "")).upper() == "USD" else (sup["rate"] or None), sup["kind"] == "buyer") if isinstance(j, dict) else []
+                print("recognised by the store:", len(items), flush=True)
+                t = time.time()
+                suppliers.sync(conn, sup)
+                print("sync took %.1fs ->" % (time.time() - t), conn.execute("SELECT sync_note FROM suppliers WHERE id=?", (sup["id"],)).fetchone()[0])
+        elif cmd == "seed-apps" and "--categories" not in sys.argv:
+            added, updated = store.seed_apps(conn, db.UPLOAD_DIR)
+            print("Apps added: %d, logos filled in on existing: %d. Assign products to an app in Admin > Catalog." % (added, updated))
         elif cmd == "seed-apps":
             import json, shutil
             root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web", "assets", "apps")

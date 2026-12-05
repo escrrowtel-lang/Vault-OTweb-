@@ -176,10 +176,11 @@
     Promise.all([C.api("GET", "/api/wallet"), C.api("GET", "/api/settings")]).then(function (r) {
       var w = r[0], s = r[1], rate = parseFloat(s.usd_inr_rate) || 100;
       var names = { upi: "UPI", binance_id: "Binance ID", usdt_bep20: "USDT (BEP20)" };
-      var html = '<div class="card"><h3>Wallet top-up</h3><p class="muted small">Limit: $' + esc(s.min_deposit) + " to $" + esc(s.max_deposit) + ". Purchases are paid from your wallet balance.</p>";
+      var pmeta = { upi: ["₹", "Verified by admin"], binance_id: ["◈", "Verified by admin"], usdt_bep20: ["₮", "⚡ Auto on-chain"] };
+      var html = '<div class="card paycard"><div class="pay-head"><div><h3>Add funds</h3><p class="muted small">Limit $' + esc(s.min_deposit) + " – $" + esc(s.max_deposit) + ". Purchases are paid from your wallet balance.</p></div><div class=\"pay-lock\">🔒 Secure top-up</div></div>";
       if (!s.methods.length) html += '<div class="note">Top-ups are currently unavailable.</div>';
       else {
-        html += '<div class="tabs" id="mt" style="margin:14px 0">' + s.methods.map(function (m, i) { return '<button class="tab' + (i ? "" : " on") + '" data-m="' + m + '">' + names[m] + "</button>"; }).join("") + '</div><div id="mpane"></div>';
+        html += '<div class="paym-grid" id="mt">' + s.methods.map(function (m, i) { var meta = pmeta[m]; return '<button type="button" class="paym' + (i ? "" : " on") + '" data-m="' + m + '"><span class="paym-ic">' + meta[0] + "</span><b>" + names[m] + "</b><small>" + ((m === "upi" ? s.upi_auto : m === "binance_id" ? s.binance_auto : true) ? "⚡ Instant" : meta[1]) + "</small></button>"; }).join("") + '</div><div id="mpane"></div>' + supportStrip(s);
       }
       html += "</div>";
       html += '<div class="card" style="margin-top:18px"><h3>Deposits</h3>' + (w.deposits.length ? '<div class="tbl"><table><tr><th>Date</th><th>Method</th><th>Amount</th><th>Reference</th><th>Status</th></tr>' + w.deposits.map(function (d) {
@@ -195,11 +196,20 @@
         go(s.methods[0]);
         $("#mt").onclick = function (e) {
           var t = e.target.closest("[data-m]"); if (!t) return;
-          document.querySelectorAll("#mt .tab").forEach(function (x) { x.classList.toggle("on", x === t); });
+          document.querySelectorAll("#mt .paym").forEach(function (x) { x.classList.toggle("on", x === t); });
           go(t.dataset.m);
         };
       }
     }).catch(function (e) { pane.innerHTML = '<div class="empty">' + esc(e.message) + "</div>"; });
+  }
+
+  function supportStrip(s) {
+    var c = s.contacts || [];
+    if (!c.length) return "";
+    var ic = { telegram: "✈", whatsapp: "✆", instagram: "◎", email: "✉" };
+    return '<div class="supbox"><div><b>Support admin</b><small>Any problem with a payment? Message us with your UTR / transaction ID.</small></div><div class="supchips">' + c.map(function (x) {
+      return '<a class="supchip sc-' + x.kind + '" href="' + esc(x.url) + '" target="_blank" rel="noopener"><span>' + ic[x.kind] + "</span>" + esc(x.label) + "</a>";
+    }).join("") + "</div></div>";
   }
 
   function topup(el, m, s, rate) {
@@ -208,14 +218,18 @@
       var upi = m === "upi";
       var dest = upi ? s.upi_id : s.binance_id;
       if (!dest) { el.innerHTML = '<div class="note">This method is not available right now.</div>'; return; }
-      el.innerHTML = '<ol class="steps"><li>Enter the amount (USD) below' + (upi ? " — the INR amount is shown" : "") + ".</li><li>" + (upi ? "Pay to this UPI ID" : "Transfer to this Binance ID") + ': <b class="mono">' + esc(dest) + "</b> " + (upi && s.upi_name ? "(" + esc(s.upi_name) + ")" : "") + ' <button class="btn btn-ghost btn-sm" id="cpd">Copy</button></li><li>' +
-        (upi ? "Enter the 12-digit <b>UTR</b> of your payment" : "Enter the Binance <b>Transaction / Order ID</b>") + " here. " + ((upi ? s.upi_auto : s.binance_auto) ? "Your wallet is credited <b>automatically</b> once the payment is verified (usually within 1–2 minutes)." : "An admin will verify it and credit your wallet.") + "</li></ol>" +
-        '<form class="form" id="tf"><label class="fld"><span>Amount (USD)</span><input name="amount" type="number" step="0.01" min="' + esc(s.min_deposit) + '" max="' + esc(s.max_deposit) + '" required></label>' +
-        (upi ? '<div class="note" id="inr">Amount to pay: ₹—</div>' : "") +
+      var auto = upi ? s.upi_auto : s.binance_auto;
+      el.innerHTML = '<div class="pstep"><i>1</i><div><b>Choose amount</b><div class="chips" id="qc">' + [5, 10, 25, 50].map(function (a) { return '<button type="button" class="chip" data-a="' + a + '">$' + a + "</button>"; }).join("") + "</div></div></div>" +
+        '<div class="pstep"><i>2</i><div><b>' + (upi ? "Pay to this UPI ID" : "Transfer to this Binance ID") + '</b><div class="destbox"><span class="mono">' + esc(dest) + "</span>" + (upi && s.upi_name ? "<small>" + esc(s.upi_name) + "</small>" : "") + '<button type="button" class="btn btn-ghost btn-sm" id="cpd">Copy</button></div></div></div>' +
+        '<div class="pstep"><i>3</i><div><b>Submit your ' + (upi ? "12-digit UTR" : "Transaction / Order ID") + '</b><small class="muted">' + (auto ? "⚡ Your wallet is credited <b>instantly</b> once the payment is verified (usually 1–2 minutes)." : "An admin will verify it and credit your wallet.") + "</small></div></div>" +
+        '<form class="form payform" id="tf"><label class="fld"><span>Amount (USD)</span><input name="amount" type="number" step="0.01" min="' + esc(s.min_deposit) + '" max="' + esc(s.max_deposit) + '" required></label>' +
+        (upi ? '<div class="inrbox" id="inr">You pay <b>₹0.00</b></div>' : "") +
         '<label class="fld"><span>' + (upi ? "UTR (12 digit)" : "Binance Transaction/Order ID") + '</span><input name="reference" required autocomplete="off"></label><button class="btn btn-primary" type="submit">Submit for verification</button></form>';
       $("#cpd", el).onclick = function () { C.copy(dest); };
       var f = $("#tf", el);
-      if (upi) f.elements.amount.oninput = function () { $("#inr", el).textContent = "Amount to pay: ₹" + ((parseFloat(f.elements.amount.value) || 0) * rate).toFixed(2); };
+      var calc = function () { if (upi) $("#inr", el).innerHTML = "You pay <b>₹" + ((parseFloat(f.elements.amount.value) || 0) * rate).toFixed(2) + "</b>"; };
+      f.elements.amount.oninput = calc;
+      $("#qc", el).onclick = function (e) { var c = e.target.closest("[data-a]"); if (!c) return; f.elements.amount.value = c.dataset.a; calc(); };
       f.onsubmit = function (e) {
         e.preventDefault();
         C.busy($("button", f), function () { return C.api("POST", "/api/deposits", { method: m, amount: f.elements.amount.value, reference: f.elements.reference.value.trim() }).then(done); });

@@ -96,9 +96,81 @@ def _fail(conn, so, why, refund=True):
 
 def _api_error(body):
     try:
-        return str(json.loads(body).get("error", ""))[:200]
+        j = json.loads(body)
+        return str(j.get("error") or j.get("message") or "")[:200]
     except (ValueError, AttributeError):
         return ""
+
+
+def _buyer_lines(j):
+    """Accounts delivered by a "Buyer API" purchase: user:password (+ verify email), one block per account."""
+    out = []
+    d = j.get("delivery") if isinstance(j.get("delivery"), dict) else {}
+    for a in d.get("accounts") or []:
+        if isinstance(a, dict):
+            line = ":".join(str(a[k]) for k in ("user", "password") if a.get(k) not in (None, ""))
+            if a.get("verifyEmail"):
+                line += "\nVerify email: %s" % a["verifyEmail"]
+            out.append(line or json.dumps(a, ensure_ascii=False))
+        else:
+            out.append(str(a))
+    return "\n\n".join(x for x in out if x)
+
+
+def _buyer_cost(sup, j):
+    """Supplier-side cost in USD cents (the supplier bills in its own currency, e.g. VND)."""
+    try:
+        return int((Decimal(str((j.get("payment") or {}).get("amount", 0))) * 100 / Decimal(str(sup["rate"] or 1))).to_integral_value())
+    except (InvalidOperation, TypeError, ValueError, ZeroDivisionError):
+        return 0
+
+
+def _forward_buyer(conn, so, sup, o):
+    """Buyer API: POST /api/v2/telegram-buyer/purchase with the key in the body and a stable Idempotency-Key."""
+    _set(conn, so["id"], attempts=so["attempts"] + 1)
+    try:
+        status, _, text = suppliers.request(sup, "/api/v2/telegram-buyer/purchase", timeout=25, method="POST",
+                                            body={"product_id": so["product_ext"], "quantity": o["qty"]},
+                                            extra={"Idempotency-Key": "vaultstore-order-%d" % so["order_id"]})
+    except ApiError as e:
+        if so["attempts"] + 1 >= MAX_ATTEMPTS:
+            _set(conn, so["id"], status="attention", error="Supplier unreachable: %s" % e.msg)
+            _log(conn, so, "needs attention: supplier unreachable")
+        else:
+            _set(conn, so["id"], status="queued", error=e.msg)
+        return conn.execute("SELECT * FROM supplier_orders WHERE id=?", (so["id"],)).fetchone()
+    try:
+        j = json.loads(text)
+    except ValueError:
+        j = {}
+    so = conn.execute("SELECT * FROM supplier_orders WHERE id=?", (so["id"],)).fetchone()
+    order = j.get("order") if isinstance(j.get("order"), dict) else {}
+    if 200 <= status < 300 and j.get("success", True):
+        lines, cost = _buyer_lines(j), _buyer_cost(sup, j)
+        _set(conn, so["id"], external_id=str(order.get("orderCode", ""))[:120], cost=cost, status="sent")
+        so = conn.execute("SELECT * FROM supplier_orders WHERE id=?", (so["id"],)).fetchone()
+        if str(order.get("status", "")).lower() == "completed" and lines:
+            with tx(conn):
+                cur = conn.execute("SELECT status FROM orders WHERE id=?", (so["order_id"],)).fetchone()
+                if cur and cur["status"] == "processing":
+                    conn.execute("UPDATE orders SET status='completed', delivery_text=?, updated_at=? WHERE id=?", (lines, store.now(), so["order_id"]))
+            _set(conn, so["id"], status="delivered", error="")
+            _log(conn, so, "delivered by supplier (cost $%.2f)" % (cost / 100))
+        else:  # accepted but not delivered yet: needs a human; Retry is safe (same Idempotency-Key returns the original order)
+            _set(conn, so["id"], status="attention", error="Supplier accepted it (status: %s) but sent no accounts yet. Check with the supplier, then Retry or deliver manually." % (order.get("status") or "?"))
+            _log(conn, so, "needs attention: supplier did not deliver instantly")
+    elif status in (400, 401, 402, 403, 404, 409, 422) or (200 <= status < 300):
+        why = _api_error(text) or "HTTP %d" % status
+        if status in (401, 403):
+            why = "Supplier rejected the buyer key (%s)" % why
+        _fail(conn, so, why)
+    else:  # 429 / 5xx: retry later with the same Idempotency-Key
+        if so["attempts"] >= MAX_ATTEMPTS:
+            _set(conn, so["id"], status="attention", error="HTTP %d after %d attempts" % (status, so["attempts"]))
+            _log(conn, so, "needs attention: HTTP %d" % status)
+        else:
+            _set(conn, so["id"], status="queued", error="HTTP %d, will retry" % status)
+    return conn.execute("SELECT * FROM supplier_orders WHERE id=?", (so["id"],)).fetchone()
 
 
 def forward(conn, so_id):
@@ -110,6 +182,8 @@ def forward(conn, so_id):
     o = conn.execute("SELECT * FROM orders WHERE id=?", (so["order_id"],)).fetchone()
     if not sup or not o or o["status"] != "processing":
         return so
+    if sup["kind"] == "buyer":
+        return _forward_buyer(conn, so, sup, o)
     body = {"productId": so["product_ext"], "quantity": o["qty"]}
     emails = [e for e in so["emails"].split(",") if e]
     if len(emails) == 1:
@@ -159,7 +233,7 @@ def forward(conn, so_id):
 def poll(conn, so):
     """Check an order the supplier accepted but has not delivered yet (e.g. email activation)."""
     sup = conn.execute("SELECT * FROM suppliers WHERE id=?", (so["supplier_id"],)).fetchone()
-    if not sup or not so["external_id"]:
+    if not sup or not so["external_id"] or sup["kind"] == "buyer":  # Buyer API has no order lookup; those orders are never left in 'sent'
         return
     status, _, text = suppliers.request(sup, "/orders/" + so["external_id"], timeout=15)
     if status != 200:
@@ -184,11 +258,33 @@ def run_once(conn):
 
 
 def sync_catalogs(conn):
-    for sup in conn.execute("SELECT * FROM suppliers WHERE active=1 AND auto_sync=1 AND catalog_path<>''").fetchall():
+    """Every enabled supplier with auto-sync on: import all its products and keep price/stock fresh. No manual import needed."""
+    for sup in conn.execute("SELECT * FROM suppliers WHERE active=1 AND auto_sync=1").fetchall():
+        if str(sup["sync_note"]).startswith(suppliers.KEY_REJECTED):
+            continue  # paused until the admin saves a new key (or presses Sync now)
         try:
-            suppliers.import_catalog(conn, sup, sup["catalog_path"], float(sup["markup"] or 0), bool(sup["cents"]), dry=False)
+            suppliers.sync(conn, sup)
         except Exception as e:
             print("supplier sync %s: %s" % (sup["name"], e), file=sys.stderr, flush=True)
+
+
+def kick_sync(sid):
+    """Sync one supplier right now in the background (after saving it), instead of waiting for the next 10-minute round."""
+    def run():
+        c = None
+        try:
+            c = connect()
+            sup = c.execute("SELECT * FROM suppliers WHERE id=? AND active=1", (sid,)).fetchone()
+            if sup:
+                suppliers.sync(c, sup)
+        except Exception as e:
+            print("supplier sync kick: %s" % e, file=sys.stderr, flush=True)
+        finally:
+            try:
+                c and c.close()
+            except Exception:
+                pass
+    threading.Thread(target=run, daemon=True, name="supsync").start()
 
 
 def _loop():
