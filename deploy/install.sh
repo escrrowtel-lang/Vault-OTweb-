@@ -20,6 +20,7 @@ mkdir -p "$APP" "$DATA/uploads"
 rsync -a --delete "$SRC/server/" "$APP/server/"
 rsync -a --delete "$SRC/web/" "$APP/web/"
 chown -R root:root "$APP"
+chmod -R u=rwX,go=rX "$APP"   # files copied from another machine can arrive with tight permissions
 chown -R vault:vault "$DATA"
 chmod 750 "$DATA"
 

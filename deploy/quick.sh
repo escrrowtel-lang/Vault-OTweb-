@@ -9,6 +9,7 @@ APP=/opt/vault-store
 rsync -a --delete "$SRC/server/" "$APP/server/"
 rsync -a --delete "$SRC/web/" "$APP/web/"
 chown -R root:root "$APP"
+chmod -R u=rwX,go=rX "$APP"   # files copied from another machine can arrive with tight permissions
 systemctl restart vault-store
 for _i in $(seq 1 60); do curl -fs http://127.0.0.1:8000/api/settings >/dev/null && { echo "UPDATE DONE - site chal rahi hai"; exit 0; }; sleep 2; done
 echo "Service start hone me der lag rahi hai: sudo journalctl -u vault-store -n 30 --no-pager"
