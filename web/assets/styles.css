@@ -787,3 +787,11 @@ a.app-float{text-decoration:none}a.app-float[hidden]{display:none}
 .supcard:hover{transform:translateY(-3px)}
 .supcard b{display:block;font-size:16px;color:#fff}.supcard small{color:rgba(255,255,255,.85);word-break:break-all}
 .supic{width:44px;height:44px;border-radius:14px;background:rgba(255,255,255,.22);display:grid;place-items:center;font-size:22px}
+
+/* currency switch in the header */
+.curseg{display:inline-flex;margin-left:auto;border:1px solid var(--line);border-radius:999px;padding:3px;background:var(--surface-solid,#fff)}
+.curseg button{border:0;background:none;color:var(--ink-2);font:inherit;font-weight:700;font-size:13px;padding:6px 12px;border-radius:999px;cursor:pointer}
+.curseg button.on{background:linear-gradient(135deg,#0ea5e9,#6366f1);color:#fff;box-shadow:0 4px 12px rgba(99,102,241,.35)}
+.nav nav{margin-left:0}
+.burger{margin-left:0}
+@media(max-width:820px){.curseg button{padding:6px 9px;font-size:12px}.nav .wrap{gap:10px}}

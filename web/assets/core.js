@@ -226,7 +226,7 @@
       '<div class="pm-menu" id="pmMenu" hidden><div class="pm-head"><span class="avatar big">' + esc(ini) + '</span><div><b>' + esc(u.name || "Your account") + '</b><small>' + esc(u.email || "") + '</small></div></div>' +
       '<div class="pm-wal"><div><small>Wallet balance</small><b>' + money(u.balance) + '</b></div><a class="btn btn-primary btn-sm" href="account.html#wallet">Add funds</a></div>' +
       '<a href="account.html#orders">▤ My orders</a><a href="account.html#profile">☺ Profile</a><a href="account.html#referral">✦ Referral</a>' +
-      (u.is_admin ? '<a href="admin.html">⚙ Admin panel</a>' : "") + '<button type="button" id="pmOut">⎋ Sign out</button></div></div>';
+      (u.is_admin ? '<a href="admin.html">⚙ Admin panel</a>' : u.is_support ? '<a href="admin.html">⚙ Support panel</a>' : "") + '<button type="button" id="pmOut">⎋ Sign out</button></div></div>';
   }
   function tabBar(user) {
     var here = location.pathname.split("/").pop() || "index.html";
@@ -239,9 +239,9 @@
   function renderHeader(user) {
     loggedIn = !!user;
     var h = '<header class="nav"><div class="wrap"><a class="logo" href="index.html"><img src="assets/logo.png" alt="" width="34" height="34"><span id="brand-name">' + esc(S.BRAND) + "</span></a>" +
-      '<button class="burger" aria-label="Menu" id="burger">☰</button><nav id="menu">' +
+      '<div class="curseg" id="curSeg" role="group" aria-label="Currency"><button type="button" data-c="INR"' + (curr() === "INR" ? ' class="on"' : "") + '>₹ INR</button><button type="button" data-c="USD"' + (curr() === "USD" ? ' class="on"' : "") + '>$ USD</button></div><button class="burger" aria-label="Menu" id="burger">☰</button><nav id="menu">' +
       nav.map(function (l) { return '<a href="' + l[0] + '"' + (path === l[0] ? ' class="on"' : "") + ">" + l[1] + "</a>"; }).join("") +
-      (user ? "" : '<a class="btn btn-primary btn-sm" href="account.html">Login / Sign up</a>') + '<button class="theme-toggle cur-toggle" id="curBtn" type="button" aria-label="Switch currency" title="Show prices in $ or ₹">' + (curr() === "INR" ? "₹" : "$") + '</button><button class="theme-toggle" id="qsBtn" type="button" aria-label="Quick search" title="Search (press /)">⌕</button><button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle dark mode" title="Light / dark">☾</button>' + (user ? profileMenu(user) : "") + '</nav></div></header>';
+      (user ? "" : '<a class="btn btn-primary btn-sm" href="account.html">Login / Sign up</a>') + '<button class="theme-toggle" id="qsBtn" type="button" aria-label="Quick search" title="Search (press /)">⌕</button><button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle dark mode" title="Light / dark">☾</button>' + (user ? profileMenu(user) : "") + '</nav></div></header>';
     var el = $("#site-header"); if (el) el.outerHTML = h;
     var pb = $("#pmBtn"), pmenu = $("#pmMenu");
     if (pb && pmenu) {
@@ -265,7 +265,7 @@
       if (dark) document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", "dark");
       try { localStorage.setItem("vs_theme", dark ? "light" : "dark"); } catch (e) {}
     };
-    var cb = $("#curBtn"); if (cb) cb.onclick = function () { ls("vs_cur", curr() === "INR" ? "USD" : "INR"); location.reload(); };
+    var cs = $("#curSeg"); if (cs) cs.onclick = function (e) { var b = e.target.closest("[data-c]"); if (!b || b.dataset.c === curr()) return; ls("vs_cur", b.dataset.c); location.reload(); };
     var b = $("#burger"); if (b) b.onclick = function () { $("#menu").classList.toggle("open"); };
   }
   function renderFooter() {
