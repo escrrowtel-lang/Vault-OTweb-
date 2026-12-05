@@ -1,6 +1,6 @@
 /* Admin panel */
 (function () {
-  var C = window.Core, $ = C.$, esc = C.esc, money = C.money;
+  var C = window.Core, $ = C.$, esc = C.esc, money = C.usd;  // admin always works in USD
   var root = $("#adm");
   var TABS = [["dash", "Dashboard"], ["deposits", "Deposits"], ["orders", "Orders"], ["catalog", "Catalog & inventory"], ["users", "Users"], ["coupons", "Coupons"], ["resellers", "Resellers"], ["suppliers", "Supplier API"], ["audit", "Activity"], ["settings", "Settings"]];
   var dt = function (ts) { return ts ? new Date(ts * 1000).toLocaleString() : ""; };
@@ -439,7 +439,7 @@
         { k: "store_name", label: "Store name" },
         { k: "methods_enabled", label: "Enabled payment methods", help: "Comma-separated: upi,binance_id,usdt_bep20" },
         { k: "upi_id", label: "UPI ID (where users pay)" }, { k: "upi_name", label: "UPI account name" },
-        { k: "usd_inr_rate", label: "USD → INR rate", help: "Used to calculate the INR amount for UPI deposits" },
+        { k: "usd_inr_rate", label: "Conversion rate: ₹ per $1 (e.g. 100)", help: "₹100 = $1 when set to 100. Used for the ₹ prices users can switch to on the site and for the INR amount on UPI deposits." },
         { k: "google_client_id", label: "Google sign-in: OAuth Client ID", help: "From Google Cloud Console → Credentials → OAuth client ID (Web). Needs an https domain. Leave empty to hide the Google button." },
         { k: "firebase_api_key", label: "Firebase Web API key (optional)", help: "Firebase console → Project settings → General → Web API key. When set, Google users are also saved in that Firebase project (Authentication → Users), shared with any other site using it." },
         { k: "upi_auto", label: "UPI auto-verify via email", help: "Switches on by itself when you save the mailbox email + app password below. 1 = on, 0 = off." },
