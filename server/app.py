@@ -351,13 +351,15 @@ def adm_product_desc(r):
 @route("GET", "/api/admin/catalog", "staff")
 def adm_catalog(r):
     inv = store.stock_map(r.conn)
-    prods = store._group(r.conn.execute("SELECT id,category_id,name,image,glyph,color,mode,quick_drop,position,active,app_id,pinned,substr(description,1,180) AS description FROM products ORDER BY position,id").fetchall(), "category_id")
+    prods = store._group(r.conn.execute("SELECT id,category_id,name,image,glyph,color,mode,quick_drop,position,active,app_id,pinned,owner_id,substr(description,1,180) AS description FROM products ORDER BY position,id").fetchall(), "category_id")
     vars_ = store._group(r.conn.execute("SELECT * FROM variations ORDER BY position,id").fetchall(), "product_id")
     out = []
     for c in r.conn.execute("SELECT * FROM categories ORDER BY position,id").fetchall():
         cd = rowdict(c)
         cd["products"] = []
         for p in prods.get(c["id"], []):
+            if not r.user["is_admin"] and p["owner_id"] not in (None, r.user["id"]):
+                continue  # support staff never see other resellers' products
             pd = rowdict(p)
             pd["variations"] = []
             for v in vars_.get(p["id"], []):
@@ -374,6 +376,169 @@ def adm_catalog(r):
     for a in apps:
         a["products"] = counts.get(a["id"], 0)
     return {"categories": out, "apps": apps}
+
+
+# ---------------------------------------------------------------- resellers: support staff who sell their own products
+_MONEY = ("gross", "confirmed", "pending", "refunded", "paid", "requested", "balance")
+
+
+def _usd(d):
+    return {k: (v / 100 if k in _MONEY else v) for k, v in d.items()}
+
+
+def _own_variation(r, vid):
+    row = r.conn.execute("SELECT p.owner_id FROM variations v JOIN products p ON p.id=v.product_id WHERE v.id=?", (vid,)).fetchone()
+    if not row or row["owner_id"] not in (None, r.user["id"]):  # own products or the store's own (no reseller)
+        raise ApiError(403, "You can only manage your own products")
+
+
+def _profile(conn, uid):
+    u = conn.execute("SELECT id,email,name,reseller_cut FROM users WHERE id=?", (uid,)).fetchone()
+    if not u:
+        raise ApiError(404, "User not found")
+    sold = {x["pid"]: x for x in conn.execute(
+        "SELECT v.product_id pid, COALESCE(SUM(o.qty),0) q, COALESCE(SUM(o.owner_earn),0) earn FROM orders o JOIN variations v ON v.id=o.variation_id "
+        "WHERE o.owner_id=? AND o.status='completed' GROUP BY v.product_id", (uid,)).fetchall()}
+    prods = []
+    for p in conn.execute("SELECT p.id,p.name,p.active,c.name AS category FROM products p JOIN categories c ON c.id=p.category_id WHERE p.owner_id=? ORDER BY p.id DESC", (uid,)).fetchall():
+        sd = sold.get(p["id"])
+        prods.append({"id": p["id"], "name": p["name"], "active": bool(p["active"]), "category": p["category"],
+                      "sold": sd["q"] if sd else 0, "earned": (sd["earn"] if sd else 0) / 100})
+    sales = [{"id": o["id"], "product": o["product_name"], "plan": o["plan_name"], "qty": o["qty"], "total": o["total"] / 100, "earn": o["owner_earn"] / 100,
+              "status": o["status"], "at": o["created_at"]} for o in conn.execute(
+        "SELECT id,product_name,plan_name,qty,total,owner_earn,status,created_at FROM orders WHERE owner_id=? ORDER BY id DESC LIMIT 40", (uid,)).fetchall()]
+    pays = [{"id": x["id"], "amount": x["amount"] / 100, "note": x["note"], "status": x["status"], "admin_note": x["admin_note"], "at": x["created_at"], "paid_at": x["paid_at"]}
+            for x in conn.execute("SELECT id,amount,note,status,admin_note,created_at,paid_at FROM payouts WHERE owner_id=? ORDER BY id DESC LIMIT 50", (uid,)).fetchall()]
+    return {"user": {"id": u["id"], "email": u["email"], "name": u["name"], "cut": u["reseller_cut"], "share": 100 - u["reseller_cut"]},
+            "totals": _usd(store.reseller_total(conn, uid)), "products": prods, "sales": sales, "payouts": pays}
+
+
+@route("GET", "/api/staff/profile", "staff")
+def staff_profile(r):
+    return _profile(r.conn, r.user["id"])
+
+
+@route("GET", "/api/staff/meta", "staff")
+def staff_meta(r):
+    return {"categories": [{"id": c["id"], "name": c["name"]} for c in r.conn.execute("SELECT id,name FROM categories WHERE active=1 ORDER BY position,id").fetchall()],
+            "apps": [{"id": a["id"], "name": a["name"]} for a in r.conn.execute("SELECT id,name FROM apps WHERE active=1 ORDER BY name").fetchall()]}
+
+
+@route("POST", "/api/staff/product", "staff")
+def staff_product(r):
+    if not r.user["is_support"]:
+        raise ApiError(403, "Support access required")
+    cat, name = r.need("category_id", "name")
+    b = r.body
+    app_id = _int(b.get("app_id"))
+    if app_id and not r.conn.execute("SELECT 1 FROM apps WHERE id=?", (app_id,)).fetchone():
+        raise ApiError(404, "App not found")
+    if not r.conn.execute("SELECT 1 FROM categories WHERE id=?", (_int(cat),)).fetchone():
+        raise ApiError(404, "Category not found")
+    vals = (_int(cat), str(name).strip()[:100], str(b.get("description", ""))[:4000], _image(b.get("image")), _b(b.get("active", 1)), app_id)
+    if b.get("id"):
+        cur = r.conn.execute("UPDATE products SET category_id=?,name=?,description=?,image=?,active=?,app_id=? WHERE id=? AND owner_id=?", vals + (_int(b["id"]), r.user["id"]))
+        if cur.rowcount == 0:
+            raise ApiError(403, "You can only edit your own products")
+    else:  # reseller products are always inventory based (the reseller adds the accounts/keys, delivery is automatic)
+        r.conn.execute("INSERT INTO products(category_id,name,description,image,active,app_id,mode,owner_id) VALUES(?,?,?,?,?,?,'auto',?)", vals + (r.user["id"],))
+    store.audit(r.conn, r.user["id"], "reseller_product", str(name).strip()[:60])
+    return {"ok": True}
+
+
+@route("POST", "/api/staff/variation", "staff")
+def staff_variation(r):
+    if not r.user["is_support"]:
+        raise ApiError(403, "Support access required")
+    pid, name, price = r.need("product_id", "name", "price")
+    b = r.body
+    if not r.conn.execute("SELECT 1 FROM products WHERE id=? AND owner_id=?", (_int(pid), r.user["id"])).fetchone():
+        raise ApiError(403, "You can only manage your own products")
+    mn, mx = max(1, _int(b.get("min_qty"), 1)), max(1, _int(b.get("max_qty"), 1))
+    if mx < mn:
+        raise ApiError(400, "Max quantity cannot be less than min quantity")
+    cents = to_cents(price)
+    if cents <= 0:
+        raise ApiError(400, "Enter a price above zero")
+    if b.get("id"):
+        cur = r.conn.execute("UPDATE variations SET name=?,price=?,min_qty=?,max_qty=?,active=? WHERE id=? AND product_id=?",
+                             (str(name).strip()[:60], cents, mn, mx, _b(b.get("active", 1)), _int(b["id"]), _int(pid)))
+        if cur.rowcount == 0:
+            raise ApiError(404, "Plan not found")
+    else:
+        r.conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock,position,active) VALUES(?,?,?,?,?,0,0,?)",
+                       (_int(pid), str(name).strip()[:60], cents, mn, mx, _b(b.get("active", 1))))
+    return {"ok": True}
+
+
+@route("POST", "/api/staff/payout", "staff")
+def staff_payout(r):
+    if not r.user["is_support"]:
+        raise ApiError(403, "Support access required")
+    amount, note = r.need("amount", "note")
+    cents = to_cents(amount)
+    note = str(note).strip()[:200]
+    if cents <= 0 or not note:
+        raise ApiError(400, "Enter the amount and where we should pay you (UPI id, bank or wallet)")
+    with tx(r.conn):
+        bal = store.reseller_total(r.conn, r.user["id"])["balance"]
+        if cents > bal:
+            raise ApiError(400, "You can withdraw at most $%.2f right now (confirmed sales minus earlier payouts)" % (bal / 100))
+        r.conn.execute("INSERT INTO payouts(owner_id,amount,note,status,created_at) VALUES(?,?,?,'requested',?)", (r.user["id"], cents, note, store.now()))
+    store.audit(r.conn, r.user["id"], "payout_request", "$%.2f" % (cents / 100))
+    return {"ok": True}
+
+
+@route("GET", "/api/admin/resellers", "admin")
+def adm_resellers(r):
+    tot = store.reseller_totals(r.conn)
+    out = []
+    for u in r.conn.execute("SELECT id,email,name,reseller_cut FROM users WHERE is_support=1 ORDER BY id").fetchall():
+        d = _usd(tot.get(u["id"]) or store.reseller_total(r.conn, u["id"]))
+        d.update({"id": u["id"], "email": u["email"], "name": u["name"], "cut": u["reseller_cut"]})
+        out.append(d)
+    pend = [{"id": x["id"], "email": x["email"], "amount": x["amount"] / 100, "note": x["note"], "at": x["created_at"]} for x in r.conn.execute(
+        "SELECT p.id,u.email,p.amount,p.note,p.created_at FROM payouts p JOIN users u ON u.id=p.owner_id WHERE p.status='requested' ORDER BY p.id").fetchall()]
+    return {"resellers": out, "requests": pend}
+
+
+@route("GET", "/api/admin/reseller", "admin")
+def adm_reseller(r):
+    return _profile(r.conn, _int(r.params.get("id")))
+
+
+@route("POST", "/api/admin/reseller/cut", "admin")
+def adm_reseller_cut(r):
+    uid, cut = r.need("id", "cut")
+    c = _int(cut, -1)
+    if not 0 <= c <= 100:
+        raise ApiError(400, "Enter a percentage from 0 to 100")
+    r.conn.execute("UPDATE users SET reseller_cut=? WHERE id=?", (c, _int(uid)))
+    store.audit(r.conn, r.user["id"], "reseller_cut", "user #%s keeps %d%%" % (_int(uid), c))
+    return {"ok": True}
+
+
+@route("POST", "/api/admin/payout/pay", "admin")
+def adm_payout_pay(r):
+    (pid,) = r.need("id")
+    with tx(r.conn):
+        cur = r.conn.execute("UPDATE payouts SET status='paid', paid_at=?, admin_note=? WHERE id=? AND status='requested'", (store.now(), str(r.body.get("note", ""))[:200], _int(pid)))
+        if cur.rowcount == 0:
+            raise ApiError(409, "This request was already handled")
+    store.audit(r.conn, r.user["id"], "payout_paid", "payout #%s" % _int(pid))
+    return {"ok": True}
+
+
+@route("POST", "/api/admin/payout/reject", "admin")
+def adm_payout_reject(r):
+    (pid,) = r.need("id")
+    with tx(r.conn):
+        cur = r.conn.execute("UPDATE payouts SET status='rejected', admin_note=? WHERE id=? AND status='requested'", (str(r.body.get("note", ""))[:200], _int(pid)))
+        if cur.rowcount == 0:
+            raise ApiError(409, "This request was already handled")
+    store.audit(r.conn, r.user["id"], "payout_rejected", "payout #%s" % _int(pid))
+    return {"ok": True}
+
 
 
 def _b(v):
@@ -519,6 +684,7 @@ def adm_variation(r):
 def adm_inv_add(r):
     vid, text = r.need("variation_id", "text")
     if not r.user["is_admin"]:
+        _own_variation(r, _int(vid))
         store.audit(r.conn, r.user["id"], "inventory_add", "variation #%s (support)" % _int(vid))
     return store.add_inventory(r.conn, _int(vid), str(text).splitlines())
 
@@ -526,6 +692,8 @@ def adm_inv_add(r):
 @route("GET", "/api/admin/inventory", "staff")
 def adm_inv_list(r):
     vid = _int(r.params.get("variation_id"))
+    if not r.user["is_admin"]:
+        _own_variation(r, vid)
     rows = r.conn.execute("SELECT id,content,status,order_id FROM inventory WHERE variation_id=? ORDER BY id DESC LIMIT 500", (vid,)).fetchall()
     return {"items": [rowdict(x) for x in rows]}
 

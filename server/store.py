@@ -441,7 +441,7 @@ def buy(conn, user_id, variation_id, qty, coupon_code="", email=""):
         if not u or u["blocked"]:
             raise ApiError(403, "This account has been blocked")
         v = conn.execute(
-            "SELECT v.*, p.name pname, p.mode, p.active pa, p.id pid, c.active ca FROM variations v "
+            "SELECT v.*, p.name pname, p.mode, p.active pa, p.id pid, p.owner_id powner, c.active ca FROM variations v "
             "JOIN products p ON p.id=v.product_id JOIN categories c ON c.id=p.category_id WHERE v.id=?",
             (variation_id,)).fetchone()
         if not v or not (v["active"] and v["pa"] and v["ca"]):
@@ -473,13 +473,18 @@ def buy(conn, user_id, variation_id, qty, coupon_code="", email=""):
         total = gross - discount
         if u["balance"] < total:
             raise ApiError(402, "Insufficient wallet balance. Please top up first")
+        owner = earn = 0
+        if v["powner"]:  # a reseller's own product: remember who earns and how much (the cut can change later, past sales keep their share)
+            ow = conn.execute("SELECT is_support, reseller_cut FROM users WHERE id=?", (v["powner"],)).fetchone()
+            if ow and ow["is_support"]:
+                owner, earn = v["powner"], total * (100 - min(100, max(0, ow["reseller_cut"]))) // 100
         t = now()
         status = "pending" if preorder else ("completed" if v["mode"] == "auto" else "processing")
         cur = conn.execute(
             "INSERT INTO orders(user_id,variation_id,product_name,plan_name,mode,qty,unit_price,discount,total,coupon_code,"
-            "preorder,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "preorder,status,created_at,updated_at,owner_id,owner_earn) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (user_id, variation_id, v["pname"], v["name"], v["mode"], qty, v["price"], discount, total,
-             coupon["code"] if coupon else "", preorder, status, t, t))
+             coupon["code"] if coupon else "", preorder, status, t, t, owner, earn))
         oid = cur.lastrowid
         credit(conn, user_id, -total, "order", oid)
         if coupon:
@@ -663,3 +668,37 @@ def decide_deposit(conn, deposit_id, action, note=""):
         if st == "approved":
             credit(conn, d["user_id"], d["amount"], "deposit", deposit_id)
             _reward_referrer(conn, d["user_id"])
+
+
+# ---------------------------------------------------------------- resellers (support staff who sell their own products)
+def reseller_totals(conn, owner_ids=None):
+    """Per reseller: sales and earnings (cents). Earnings count as confirmed only once the order is completed."""
+    out = {}
+
+    def row(uid):
+        return out.setdefault(uid, {"products": 0, "sales": 0, "gross": 0, "confirmed": 0, "pending": 0, "refunded": 0, "paid": 0, "requested": 0})
+    for r in conn.execute("SELECT owner_id, status, COUNT(*) n, COALESCE(SUM(total),0) gross, COALESCE(SUM(owner_earn),0) earn FROM orders WHERE owner_id<>0 GROUP BY owner_id, status").fetchall():
+        d = row(r["owner_id"])
+        if r["status"] == "completed":
+            d["sales"] += r["n"]
+            d["gross"] += r["gross"]
+            d["confirmed"] += r["earn"]
+        elif r["status"] in ("pending", "processing"):
+            d["pending"] += r["earn"]
+        else:
+            d["refunded"] += r["earn"]
+    for r in conn.execute("SELECT owner_id, status, COALESCE(SUM(amount),0) amt FROM payouts GROUP BY owner_id, status").fetchall():
+        d = row(r["owner_id"])
+        if r["status"] == "paid":
+            d["paid"] += r["amt"]
+        elif r["status"] == "requested":
+            d["requested"] += r["amt"]
+    for r in conn.execute("SELECT owner_id, COUNT(*) n FROM products WHERE owner_id<>0 GROUP BY owner_id").fetchall():
+        row(r["owner_id"])["products"] = r["n"]
+    for d in out.values():
+        d["balance"] = d["confirmed"] - d["paid"] - d["requested"]   # what can still be requested
+    return out
+
+
+def reseller_total(conn, uid):
+    return reseller_totals(conn).get(uid) or {"products": 0, "sales": 0, "gross": 0, "confirmed": 0, "pending": 0, "refunded": 0, "paid": 0, "requested": 0, "balance": 0}

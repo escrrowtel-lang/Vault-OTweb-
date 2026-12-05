@@ -2,19 +2,19 @@
 (function () {
   var C = window.Core, $ = C.$, esc = C.esc, money = C.money;
   var root = $("#adm");
-  var TABS = [["dash", "Dashboard"], ["deposits", "Deposits"], ["orders", "Orders"], ["catalog", "Catalog & inventory"], ["users", "Users"], ["coupons", "Coupons"], ["suppliers", "Supplier API"], ["audit", "Activity"], ["settings", "Settings"]];
+  var TABS = [["dash", "Dashboard"], ["deposits", "Deposits"], ["orders", "Orders"], ["catalog", "Catalog & inventory"], ["users", "Users"], ["coupons", "Coupons"], ["resellers", "Resellers"], ["suppliers", "Supplier API"], ["audit", "Activity"], ["settings", "Settings"]];
   var dt = function (ts) { return ts ? new Date(ts * 1000).toLocaleString() : ""; };
   var ok = function (m) { C.toast(m || "Saved"); };
   var P = function (path, body) { return C.api("POST", path, body); };
 
-  var STAFF = false;  // support staff: only the catalog (app pictures + inventory)
+  var STAFF = false;  // support staff / reseller: own profile, own products, app pictures + inventory
   function shell() {
-    if (STAFF) TABS = [["catalog", "Apps & inventory"]];
+    if (STAFF) TABS = [["profile", "My profile"], ["mine", "My products"], ["catalog", "Apps & inventory"]];
     root.innerHTML = '<div class="tabs" id="at" style="margin-bottom:22px">' + TABS.map(function (t) { return '<button class="tab" data-t="' + t[0] + '">' + t[1] + "</button>"; }).join("") + '</div><div id="pane"></div>';
     $("#at").onclick = function (e) { var t = e.target.closest("[data-t]"); if (t) location.hash = t.dataset.t; };
     var show = function () {
-      var t = (location.hash || (STAFF ? "#catalog" : "#dash")).slice(1);
-      if (!views[t] || (STAFF && t !== "catalog")) t = STAFF ? "catalog" : "dash";
+      var t = (location.hash || (STAFF ? "#profile" : "#dash")).slice(1);
+      if (!views[t] || (STAFF && ["profile", "mine", "catalog"].indexOf(t) < 0)) t = STAFF ? "profile" : "dash";
       document.querySelectorAll("#at .tab").forEach(function (b) { b.classList.toggle("on", b.dataset.t === t); });
       /* every render gets its own container, so a slow view that finishes late
          can only write into a detached node and never over the current tab */
@@ -182,6 +182,95 @@
     });
     var x = $(".x", m.el), old = x.onclick; x.onclick = function () { old(); reload(); };
   }
+
+  /* ---------- reseller (support) ---------- */
+  var stat = function (l, v, hint) { return '<div class="card stat"><small>' + l + "</small><b>" + v + "</b>" + (hint ? '<span class="muted small">' + hint + "</span>" : "") + "</div>"; };
+  var stBadge = function (s) { return '<span class="badge ' + (s === "completed" || s === "paid" ? "b-in" : s === "refunded" || s === "cancelled" || s === "rejected" ? "b-out" : "b-pre") + '">' + esc(s) + "</span>"; };
+
+  function profileHtml(d, adminView) {
+    var t = d.totals;
+    var h = '<div class="grid g-3">' + stat("Available to withdraw", money(t.balance), "Confirmed sales minus payouts") + stat("Pending (not confirmed yet)", money(t.pending), "Counted once the order is completed") +
+      stat("Total paid out", money(t.paid), t.requested ? money(t.requested) + " requested" : "") + stat("Confirmed earnings", money(t.confirmed)) + stat("Orders sold", t.sales, "Sales value " + money(t.gross)) + stat("Your share", d.user.share + "%", "Store keeps " + d.user.cut + "%") + "</div>";
+    h += '<div class="card" style="margin-top:18px"><h3>Products</h3>' + (d.products.length ? '<div class="tbl"><table><tr><th>Product</th><th>Category</th><th>Sold</th><th>Earned</th></tr>' + d.products.map(function (p) {
+      return "<tr><td>" + esc(p.name) + (p.active ? "" : ' <span class="badge b-out">hidden</span>') + "</td><td>" + esc(p.category) + "</td><td>" + p.sold + "</td><td>" + money(p.earned) + "</td></tr>";
+    }).join("") + "</table></div>" : '<p class="muted">No products yet.</p>') + "</div>";
+    h += '<div class="card" style="margin-top:18px"><h3>Recent sales</h3>' + (d.sales.length ? '<div class="tbl"><table><tr><th>Order</th><th>Item</th><th>Qty</th><th>Total</th><th>Your earning</th><th>Status</th><th>Date</th></tr>' + d.sales.map(function (o) {
+      return "<tr><td>#" + o.id + "</td><td>" + esc(o.product) + " · " + esc(o.plan) + "</td><td>" + o.qty + "</td><td>" + money(o.total) + "</td><td>" + money(o.earn) + "</td><td>" + stBadge(o.status) + "</td><td>" + dt(o.at) + "</td></tr>";
+    }).join("") + "</table></div>" : '<p class="muted">No sales yet.</p>') + "</div>";
+    h += '<div class="card" style="margin-top:18px"><div class="orow"><h3>Payouts</h3>' + (adminView ? "" : '<button class="btn btn-primary btn-sm" id="reqpay">Request payout</button>') + "</div>" + (d.payouts.length ? '<div class="tbl"><table><tr><th>#</th><th>Amount</th><th>Pay to</th><th>Status</th><th>Note</th><th>Date</th></tr>' + d.payouts.map(function (x) {
+      return "<tr><td>" + x.id + "</td><td>" + money(x.amount) + '</td><td class="wrapc">' + esc(x.note) + "</td><td>" + stBadge(x.status) + "</td><td>" + esc(x.admin_note || "") + "</td><td>" + dt(x.paid_at || x.at) + "</td></tr>";
+    }).join("") + "</table></div>" : '<p class="muted">No payouts yet.</p>') + "</div>";
+    return h;
+  }
+
+  views.profile = function (el) {
+    return C.api("GET", "/api/staff/profile").then(function (d) {
+      el.innerHTML = '<p class="muted" style="margin-bottom:14px">' + esc(d.user.email) + " · you earn " + d.user.share + "% of every sale of your products.</p>" + profileHtml(d, false);
+      var b = $("#reqpay", el);
+      if (b) b.onclick = function () {
+        C.formModal("Request payout", [{ k: "amount", label: "Amount in USD (max " + money(d.totals.balance) + ")", type: "number", step: "0.01", def: d.totals.balance }, { k: "note", label: "Where should we pay you? (UPI id, bank, wallet…)" }], {},
+          function (v) { return P("/api/staff/payout", v).then(function () { ok("Payout requested"); reload(); }); });
+      };
+    });
+  };
+
+  views.mine = function (el) {
+    return Promise.all([C.api("GET", "/api/staff/profile"), C.api("GET", "/api/admin/catalog"), C.api("GET", "/api/staff/meta")]).then(function (r) {
+      var cats = r[1].categories, meta = r[2], mine = {};
+      var vars = {}, prods = {};
+      cats.forEach(function (c) { c.products.forEach(function (p) { if (p.owner_id) { prods[p.id] = p; p.variations.forEach(function (v) { vars[v.id] = [v, p]; }); } }); });
+      var ids = Object.keys(prods);
+      var h = '<div class="orow" style="margin-bottom:14px"><h3>My products</h3><button class="btn btn-primary btn-sm" data-a="newprod">+ Product</button></div>';
+      h += '<p class="muted" style="margin-bottom:14px">Add a product, give it plans with prices, then add inventory (accounts / codes, one per line). Delivery is automatic when someone buys.</p>';
+      ids.forEach(function (id) {
+        var p = prods[id];
+        h += '<div class="card" style="margin-bottom:14px"><div class="orow"><div class="mhead" style="margin:0">' + C.icon(p, 44) + "<div><b>" + esc(p.name) + "</b>" + (p.active ? "" : ' <span class="badge b-out">hidden</span>') + '</div></div><div><button class="btn btn-ghost btn-sm" data-a="editprod" data-id="' + p.id + '">Edit</button> <button class="btn btn-ghost btn-sm" data-a="newvar" data-id="' + p.id + '">+ Plan</button></div></div>';
+        if (p.variations.length) h += '<div class="tbl"><table><tr><th>Plan</th><th>Price</th><th>Qty</th><th>In stock</th><th></th></tr>' + p.variations.map(function (v) {
+          return "<tr><td>" + esc(v.name) + (v.active ? "" : " <small>(hidden)</small>") + "</td><td>" + money(v.price) + "</td><td>" + v.min_qty + "–" + v.max_qty + "</td><td>" + v.available + '</td><td><button class="btn btn-ghost btn-sm" data-a="editvar" data-id="' + v.id + '">Edit</button> <button class="btn btn-primary btn-sm" data-a="inv" data-id="' + v.id + '">Inventory</button></td></tr>';
+        }).join("") + "</table></div>";
+        h += "</div>";
+      });
+      if (!ids.length) h += '<div class="empty">You have no products yet. Click “+ Product”.</div>';
+      el.innerHTML = h;
+      var prodF = [{ k: "category_id", label: "Category", type: "select", options: meta.categories.map(function (c) { return [c.id, c.name]; }) },
+        { k: "app_id", label: "App (optional)", type: "select", options: [[0, "— no app —"]].concat(meta.apps.map(function (a) { return [a.id, a.name]; })), def: 0 },
+        { k: "name", label: "Product name" }, { k: "description", label: "Description (activation steps etc.)", type: "textarea", rows: 5 },
+        { k: "image", label: "Image (optional)", type: "image" }, { k: "active", label: "Visible", type: "checkbox", def: 1 }];
+      var varF = [{ k: "name", label: "Plan name (1 Month, 1 Year…)" }, { k: "price", label: "Price (USD)", type: "number", step: "0.01" }, { k: "min_qty", label: "Min qty", type: "number", def: 1 }, { k: "max_qty", label: "Max qty", type: "number", def: 1 }, { k: "active", label: "Visible", type: "checkbox", def: 1 }];
+      var save = function (path, extra) { return function (v) { return P(path, Object.assign({}, v, extra)).then(function () { ok(); reload(); }); }; };
+      el.onclick = function (e) {
+        var b = e.target.closest("[data-a]"); if (!b) return;
+        var a = b.dataset.a, id = parseInt(b.dataset.id, 10);
+        if (a === "newprod") C.formModal("New product", prodF, {}, save("/api/staff/product", {}));
+        else if (a === "editprod") C.busy(b, function () { return C.api("GET", "/api/admin/product-desc?id=" + id).then(function (d) { var full = Object.assign({}, prods[id], { description: d.description }); C.formModal("Edit product", prodF, full, save("/api/staff/product", { id: id })); }); });
+        else if (a === "newvar") C.formModal("New plan", varF, {}, save("/api/staff/variation", { product_id: id }));
+        else if (a === "editvar") C.formModal("Edit plan", varF, vars[id][0], save("/api/staff/variation", { id: id, product_id: vars[id][1].id }));
+        else if (a === "inv") inventory(id, vars[id][0]);
+      };
+    });
+  };
+
+  views.resellers = function (el) {
+    return C.api("GET", "/api/admin/resellers").then(function (d) {
+      var h = '<div class="card"><h3>Resellers (support accounts)</h3><p class="muted">Make a user “support” in the Users tab. “Store keeps” is your cut of each sale; the reseller earns the rest.</p>';
+      h += d.resellers.length ? '<div class="tbl"><table><tr><th>Reseller</th><th>Products</th><th>Sales</th><th>Sales value</th><th>Store keeps</th><th>Confirmed</th><th>Pending</th><th>Paid</th><th>Owed now</th><th></th></tr>' + d.resellers.map(function (u) {
+        return "<tr><td>" + esc(u.email) + "</td><td>" + u.products + "</td><td>" + u.sales + "</td><td>" + money(u.gross) + "</td><td>" + u.cut + "%</td><td>" + money(u.confirmed) + "</td><td>" + money(u.pending) + "</td><td>" + money(u.paid) + "</td><td><b>" + money(u.balance) + '</b></td><td><button class="btn btn-ghost btn-sm" data-a="view" data-id="' + u.id + '">Profile</button> <button class="btn btn-ghost btn-sm" data-a="cut" data-id="' + u.id + '" data-cut="' + u.cut + '">Set cut %</button></td></tr>';
+      }).join("") + "</table></div>" : '<p class="muted">No support accounts yet.</p>';
+      h += "</div>";
+      h += '<div class="card" style="margin-top:18px"><h3>Payout requests</h3>' + (d.requests.length ? '<div class="tbl"><table><tr><th>#</th><th>Reseller</th><th>Amount</th><th>Pay to</th><th>Date</th><th></th></tr>' + d.requests.map(function (x) {
+        return "<tr><td>" + x.id + "</td><td>" + esc(x.email) + "</td><td><b>" + money(x.amount) + '</b></td><td class="wrapc">' + esc(x.note) + "</td><td>" + dt(x.at) + '</td><td><button class="btn btn-primary btn-sm" data-a="pay" data-id="' + x.id + '">Mark paid</button> <button class="btn btn-ghost btn-sm" data-a="rej" data-id="' + x.id + '">Reject</button></td></tr>';
+      }).join("") + "</table></div>" : '<p class="muted">No pending requests.</p>') + "</div>";
+      el.innerHTML = h;
+      el.onclick = function (e) {
+        var b = e.target.closest("[data-a]"); if (!b) return;
+        var a = b.dataset.a, id = parseInt(b.dataset.id, 10), err = function (x) { C.toast(x.message, true); };
+        if (a === "cut") C.formModal("Store keeps (%)", [{ k: "cut", label: "Percent of each sale the store keeps (0–100). The reseller gets the rest. Applies to new sales only.", type: "number", def: parseInt(b.dataset.cut, 10) }], {}, function (v) { return P("/api/admin/reseller/cut", { id: id, cut: v.cut }).then(function () { ok(); reload(); }); });
+        else if (a === "view") C.api("GET", "/api/admin/reseller?id=" + id).then(function (p) { var m = C.modal("<h3>" + esc(p.user.email) + "</h3>" + profileHtml(p, true), { wide: true }); }).catch(err);
+        else if (a === "pay") { if (confirm("Mark as paid? Do this after you have sent the money.")) P("/api/admin/payout/pay", { id: id }).then(function () { ok("Marked paid"); reload(); }).catch(err); }
+        else if (a === "rej") C.formModal("Reject payout", [{ k: "note", label: "Reason (shown to the reseller)" }], {}, function (v) { return P("/api/admin/payout/reject", { id: id, note: v.note }).then(function () { ok(); reload(); }); });
+      };
+    });
+  };
 
   /* ---------- users ---------- */
   views.users = function (el) {

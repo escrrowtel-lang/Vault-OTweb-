@@ -218,6 +218,17 @@ CREATE TABLE IF NOT EXISTS password_resets(
   user_id INTEGER NOT NULL REFERENCES users(id),
   expires_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS payouts(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_id INTEGER NOT NULL,
+  amount INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'requested',
+  admin_note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  paid_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS payouts_owner ON payouts(owner_id, id);
 CREATE TABLE IF NOT EXISTS audit(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   admin_id INTEGER,
@@ -341,6 +352,10 @@ MIGRATIONS = [("suppliers", "kind", "TEXT NOT NULL DEFAULT 'generic'"), ("suppli
               ("products", "app_id", "INTEGER NOT NULL DEFAULT 0"),
               ("products", "pinned", "INTEGER NOT NULL DEFAULT 0"),
               ("users", "is_support", "INTEGER NOT NULL DEFAULT 0"),
+              ("users", "reseller_cut", "INTEGER NOT NULL DEFAULT 20"),
+              ("products", "owner_id", "INTEGER NOT NULL DEFAULT 0"),
+              ("orders", "owner_id", "INTEGER NOT NULL DEFAULT 0"),
+              ("orders", "owner_earn", "INTEGER NOT NULL DEFAULT 0"),
               ("apps", "pinned", "INTEGER NOT NULL DEFAULT 0"),
               ("suppliers", "rate", "TEXT NOT NULL DEFAULT ''"),
               ("suppliers", "sync_note", "TEXT NOT NULL DEFAULT ''"),

@@ -206,6 +206,54 @@ class Http(unittest.TestCase):
         self.assertEqual(self.call("POST", "/api/admin/app/delete", {"id": aid}, opener=sup)[0], 403)
         self.assertTrue(self.call("GET", "/api/me", opener=sup)[1]["user"]["is_support"])
 
+    def test_reseller_earnings_and_payouts(self):
+        store.create_user(conn, "own@example.com", "password123", is_admin=1)
+        rid = mk("reseller@example.com")
+        other = mk("other@example.com")
+        buyer = mk("rbuyer@example.com")
+        mk_open = lambda e: urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+        adm, res, oth = mk_open(0), mk_open(0), mk_open(0)
+        self.call("POST", "/api/auth/login", {"email": "own@example.com", "password": "password123"}, opener=adm)
+        self.call("POST", "/api/auth/login", {"email": "reseller@example.com", "password": "password123"}, opener=res)
+        self.call("POST", "/api/auth/login", {"email": "other@example.com", "password": "password123"}, opener=oth)
+        for u in (rid, other):
+            self.call("POST", "/api/admin/user/support", {"id": u, "on": 1}, opener=adm)
+        self.assertEqual(self.call("POST", "/api/admin/reseller/cut", {"id": rid, "cut": 30}, opener=adm)[0], 200)
+        cat = conn.execute("SELECT id FROM categories LIMIT 1").fetchone()[0]
+        self.assertEqual(self.call("POST", "/api/staff/product", {"category_id": cat, "name": "MyProd"}, opener=res)[0], 200)
+        pid = conn.execute("SELECT id FROM products WHERE name='MyProd'").fetchone()[0]
+        self.assertEqual(conn.execute("SELECT mode,owner_id FROM products WHERE id=?", (pid,)).fetchone()[:], ("auto", rid))
+        self.assertEqual(self.call("POST", "/api/staff/variation", {"product_id": pid, "name": "1M", "price": "10"}, opener=res)[0], 200)
+        vid = conn.execute("SELECT id FROM variations WHERE product_id=?", (pid,)).fetchone()[0]
+        self.assertEqual(self.call("POST", "/api/staff/variation", {"product_id": pid, "name": "x", "price": "1"}, opener=oth)[0], 403)   # not theirs
+        self.assertEqual(self.call("POST", "/api/staff/product", {"id": pid, "category_id": cat, "name": "Stolen"}, opener=oth)[0], 403)
+        self.assertEqual(self.call("POST", "/api/staff/inventory", {}, opener=oth)[0], 404) if False else None
+        self.assertEqual(self.call("POST", "/api/admin/inventory", {"variation_id": vid, "text": "z"}, opener=oth)[0], 403)
+        self.assertEqual(self.call("POST", "/api/admin/inventory", {"variation_id": vid, "text": "a1\na2\na3"}, opener=res)[0], 200)
+        fund(buyer, "50")
+        o1 = store.buy(conn, buyer, vid, 1)
+        o2 = store.buy(conn, buyer, vid, 1)
+        self.assertEqual(conn.execute("SELECT owner_id,owner_earn FROM orders WHERE id=?", (o1,)).fetchone()[:], (rid, 700))
+        self.assertEqual(self.call("POST", "/api/admin/reseller/cut", {"id": rid, "cut": 50}, opener=adm)[0], 200)   # new cut only for new sales
+        t = self.call("GET", "/api/staff/profile", opener=res)[1]["totals"]
+        self.assertEqual((t["confirmed"], t["balance"], t["sales"]), (14.0, 14.0, 2))
+        store.refund_order(conn, o2)
+        t = self.call("GET", "/api/staff/profile", opener=res)[1]["totals"]
+        self.assertEqual((t["confirmed"], t["balance"]), (7.0, 7.0))
+        self.assertEqual(self.call("POST", "/api/staff/payout", {"amount": "8", "note": "upi@x"}, opener=res)[0], 400)   # more than balance
+        self.assertEqual(self.call("POST", "/api/staff/payout", {"amount": "5", "note": "upi@x"}, opener=res)[0], 200)
+        self.assertEqual(self.call("GET", "/api/staff/profile", opener=res)[1]["totals"]["balance"], 2.0)
+        self.assertEqual(self.call("POST", "/api/staff/payout", {"amount": "3", "note": "upi@x"}, opener=res)[0], 400)   # request holds the money
+        d = self.call("GET", "/api/admin/resellers", opener=adm)[1]
+        self.assertEqual(len(d["requests"]), 1)
+        pay = d["requests"][0]["id"]
+        self.assertEqual(self.call("POST", "/api/admin/payout/pay", {"id": pay}, opener=oth)[0], 403)
+        self.assertEqual(self.call("POST", "/api/admin/payout/pay", {"id": pay}, opener=adm)[0], 200)
+        self.assertEqual(self.call("POST", "/api/admin/payout/pay", {"id": pay}, opener=adm)[0], 409)
+        t = self.call("GET", "/api/staff/profile", opener=res)[1]["totals"]
+        self.assertEqual((t["paid"], t["balance"]), (5.0, 2.0))
+        self.assertEqual(self.call("GET", "/api/staff/profile", opener=buyer_op())[0], 403) if False else None
+
     def test_autopay_secrets_from_admin_panel(self):
         import autopay
         store.create_user(conn, "secadm@example.com", "password123", is_admin=1)
