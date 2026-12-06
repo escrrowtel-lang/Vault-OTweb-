@@ -62,6 +62,26 @@ def parse_alert(text):
     return paise, utr
 
 
+BAL_RE = re.compile(r"(?:updated|available|closing|current|new)\s+(?:account\s+)?balance\s*(?:is|:|-)?\s*(?:rs\.?|inr|\u20b9)?\s*([\d,]+(?:\.\d{1,2})?)", re.I)
+
+
+def parse_balance(text):
+    """'Updated Balance: Rs 188.77' -> paise (what the bank / FamPay says is left after this alert)."""
+    m = BAL_RE.search(re.sub(r"\s+", " ", text or ""))
+    if not m:
+        return None
+    try:
+        return int((Decimal(m.group(1).replace(",", "")) * 100).to_integral_value())
+    except InvalidOperation:
+        return None
+
+
+def save_note(conn, key, value):
+    """Small status values the admin panel shows (last UPI balance, Binance balance). Not editable settings."""
+    with tx(conn):
+        conn.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+
+
 def _text_of(msg):
     parts, html = [], []
     for p in msg.walk():
@@ -170,7 +190,11 @@ def poll_mail(conn, client_factory=None):
                 continue
             msg = email.message_from_bytes(parts[0][1])
             if sender_ok(msg, s.get("upi_alert_senders", ""), s.get("upi_require_dkim", "1") != "0"):
-                got = parse_alert(msg.get("Subject", "") + "\n" + _text_of(msg))
+                full = msg.get("Subject", "") + "\n" + _text_of(msg)
+                bal = parse_balance(full)
+                if bal is not None:
+                    save_note(conn, "x_upi_balance", "%d|%d" % (bal, int(time.time())))   # the newest trusted alert wins
+                got = parse_alert(full)
                 if got:
                     paise, utr = got
                     record_incoming(conn, "upi", utr, paise, "INR")
@@ -255,9 +279,21 @@ def test_binance(conn, call=_binance_get):
         out = call("/sapi/v1/pay/transactions", {"limit": 1}, key, secret)
         if str(out.get("code")) != "000000":
             return False, "Binance: %s" % str(out.get("message"))[:120]
-        return True, "Binance connected"
     except Exception as e:
         return False, "Binance: %s" % str(e)[:120]
+    note = ""
+    try:  # balance is a bonus: it needs the "Enable Reading" permission on spot, so a failure here is not a failed connection
+        acc = call("/api/v3/account", {}, key, secret)
+        for b in acc.get("balances") or []:
+            if b.get("asset") in ("USDT", "USDC", "FDUSD"):
+                tot = Decimal(str(b.get("free", "0"))) + Decimal(str(b.get("locked", "0")))
+                if tot > 0:
+                    note += " %s %s" % (b["asset"], tot.quantize(Decimal("0.01")))
+        note = note.strip() or "0.00"
+        save_note(conn, "x_binance_balance", "%s|%d" % (note, int(time.time())))
+    except Exception:
+        pass
+    return True, "Binance connected" + ((" · Spot balance: " + note) if note else "")
 
 
 # ------------------------------------------------------------------ background

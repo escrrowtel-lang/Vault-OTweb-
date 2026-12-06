@@ -799,3 +799,6 @@ a.app-float{text-decoration:none}a.app-float[hidden]{display:none}
 /* intro: page stays hidden until the intro overlay is on screen */
 html.intro-pending{background:#02060f}
 html.intro-pending body>*:not(.intro){visibility:hidden}
+
+.upiqr{display:block;width:190px;max-width:100%;border-radius:14px;background:#fff;padding:8px;margin-bottom:6px}
+.panelbtn{display:inline-flex;margin-bottom:16px;padding:12px 20px}

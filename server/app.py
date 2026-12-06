@@ -96,7 +96,7 @@ def api_settings(r):
     return {
         "store_name": s["store_name"], "methods": en,
         "min_deposit": s["min_deposit"], "max_deposit": s["max_deposit"], "usd_inr_rate": s["usd_inr_rate"],
-        "upi_id": s["upi_id"] if "upi" in en else "", "upi_name": s["upi_name"],
+        "upi_id": s["upi_id"] if "upi" in en else "", "upi_name": s["upi_name"], "upi_qr": s.get("upi_qr", "") if "upi" in en else "",
         "binance_id": s["binance_id"] if "binance_id" in en else "",
         "usdt_address": s["usdt_address"] if "usdt_bep20" in en else "",
         "support_text": s["support_text"], "support_url": s["support_url"], "contacts": _contacts(s),
@@ -1089,7 +1089,22 @@ def adm_autopay(r):
             "binance_env": ok(("binance_api_key", "BINANCE_API_KEY"), ("binance_api_secret", "BINANCE_API_SECRET")),
             "mail_on": st.get("upi_auto") == "1", "binance_on": st.get("binance_auto") == "1",
             "senders_set": bool((st.get("upi_alert_senders") or "").strip()),
-            "status": autopay.STATUS, "now": int(time.time())}
+            "status": autopay.STATUS, "now": int(time.time()),
+            "upi_balance": _note(st.get("x_upi_balance"), money=True), "binance_balance": _note(st.get("x_binance_balance")),
+            "recent": [{"source": x["source"], "ref": x["ref"], "amount": x["amount"] / 100, "currency": x["currency"] or ("INR" if x["source"] == "upi" else ""),
+                        "at": x["created_at"], "credited_to": x["email"] or ""} for x in r.conn.execute(
+                "SELECT i.source,i.ref,i.amount,i.currency,i.created_at,u.email FROM incoming i LEFT JOIN deposits d ON d.id=i.deposit_id LEFT JOIN users u ON u.id=d.user_id ORDER BY i.id DESC LIMIT 10").fetchall()]}
+
+
+def _note(v, money=False):
+    """'value|unix time' saved by the auto-payment poller -> {value, at} for the admin panel."""
+    if not v or "|" not in v:
+        return None
+    a, t = v.rsplit("|", 1)
+    try:
+        return {"value": (int(a) / 100) if money else a, "at": int(t)}
+    except ValueError:
+        return None
 
 
 @route("POST", "/api/admin/autopay/check", "admin")
@@ -1136,6 +1151,8 @@ def adm_settings_set(r):
                     v = ",".join(x for x in v.split(",") if x in ("upi", "binance_id", "usdt_bep20"))
                 if k in ("support_telegram", "support_email", "support_instagram", "support_whatsapp"):
                     v = _clean_contact(k, v)
+                if k == "upi_qr":
+                    v = _image(v)
                 if k == "site_url" and v and not re.match(r"^https?://[^\s/]+$", v.rstrip("/")):
                     raise ApiError(400, "Site URL must look like https://example.com")
                 if k in ("bsc_rpc", "support_url") and v and not v.startswith("https://"):

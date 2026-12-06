@@ -255,6 +255,7 @@ DEFAULT_SETTINGS = {
     "referral_reward": "0.10",
     "support_text": "",
     "support_url": "",
+    "upi_qr": "",
     "support_telegram": "",
     "support_email": "",
     "support_instagram": "",

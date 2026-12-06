@@ -149,7 +149,7 @@
 
   function profile(u) {
     var pane = $("#pane");
-    pane.innerHTML = '<div class="grid g-2"><div class="card"><h3>Profile</h3><form class="form" id="pf" style="margin-top:14px">' +
+    pane.innerHTML = (u.is_admin || u.is_support ? '<a class="btn btn-primary panelbtn" href="admin.html">⚙ Open ' + (u.is_admin ? "admin" : "support") + ' panel</a>' : "") + '<div class="grid g-2"><div class="card"><h3>Profile</h3><form class="form" id="pf" style="margin-top:14px">' +
       '<label class="fld"><span>Name</span><input name="name" maxlength="60" value="' + esc(u.name || "") + '" autocomplete="name"></label>' +
       '<label class="fld"><span>Email</span><input value="' + esc(u.email) + '" disabled></label><button class="btn btn-primary" type="submit">Save changes</button></form></div>' +
       '<div class="card"><h3>Change password</h3><form class="form" id="cf" style="margin-top:14px">' +
@@ -220,7 +220,7 @@
       if (!dest) { el.innerHTML = '<div class="note">This method is not available right now.</div>'; return; }
       var auto = upi ? s.upi_auto : s.binance_auto;
       el.innerHTML = '<div class="pstep"><i>1</i><div><b>Choose amount</b><div class="chips" id="qc">' + [5, 10, 25, 50].map(function (a) { return '<button type="button" class="chip" data-a="' + a + '">$' + a + "</button>"; }).join("") + "</div></div></div>" +
-        '<div class="pstep"><i>2</i><div><b>' + (upi ? "Pay to this UPI ID" : "Transfer to this Binance ID") + '</b><div class="destbox"><span class="mono">' + esc(dest) + "</span>" + (upi && s.upi_name ? "<small>" + esc(s.upi_name) + "</small>" : "") + '<button type="button" class="btn btn-ghost btn-sm" id="cpd">Copy</button></div></div></div>' +
+        '<div class="pstep"><i>2</i><div><b>' + (upi ? "Pay to this UPI ID" : "Transfer to this Binance ID") + '</b><div class="destbox">' + (upi && s.upi_qr ? '<img class="upiqr" src="' + esc(s.upi_qr) + '" alt="UPI QR code"><small>Scan with any UPI app</small>' : "") + '<span class="mono">' + esc(dest) + "</span>" + (upi && s.upi_name ? "<small>" + esc(s.upi_name) + "</small>" : "") + '<button type="button" class="btn btn-ghost btn-sm" id="cpd">Copy</button></div></div></div>' +
         '<div class="pstep"><i>3</i><div><b>Submit your ' + (upi ? "12-digit UTR" : "Transaction / Order ID") + '</b><small class="muted">' + (auto ? "⚡ Your wallet is credited <b>instantly</b> once the payment is verified (usually 1–2 minutes)." : "An admin will verify it and credit your wallet.") + "</small></div></div>" +
         '<form class="form payform" id="tf"><label class="fld"><span>Amount (USD)</span><input name="amount" type="number" step="0.01" min="' + esc(s.min_deposit) + '" max="' + esc(s.max_deposit) + '" required></label>' +
         (upi ? '<div class="inrbox" id="inr">You pay <b>₹0.00</b></div>' : "") +

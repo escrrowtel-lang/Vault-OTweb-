@@ -1,4 +1,5 @@
 import json
+import time
 import os
 import sys
 import tempfile
@@ -296,6 +297,23 @@ class Http(unittest.TestCase):
         self.assertIn("Admin Prod", names)                                                                          # reseller still sees the store's products
         vid = conn.execute("SELECT id FROM variations WHERE product_id=?", (d2["product_id"],)).fetchone()[0]
         self.assertEqual(self.call("POST", "/api/admin/inventory", {"variation_id": vid, "text": "z:9"}, opener=res)[0], 200)
+
+    def test_qr_setting_and_status_card(self):
+        import autopay
+        autopay.save_note(conn, "x_upi_balance", "200000|%d" % int(time.time()))
+        app._hits.clear()
+        self.addCleanup(app._hits.clear)
+        store.create_user(conn, "qr-boss@example.com", "password123", is_admin=1)
+        adm = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+        self.call("POST", "/api/auth/login", {"email": "qr-boss@example.com", "password": "password123"}, opener=adm)
+        self.assertEqual(self.call("POST", "/api/admin/settings", {"upi_qr": "javascript:alert(1)"}, opener=adm)[0], 400)
+        self.assertEqual(self.call("POST", "/api/admin/settings", {"upi_qr": "/uploads/qr1.png", "methods_enabled": "upi"}, opener=adm)[0], 200)
+        self.assertEqual(self.call("GET", "/api/settings")[1]["upi_qr"], "/uploads/qr1.png")
+        autopay.record_incoming(conn, "upi", "999999999977", 12000, "INR")
+        d = self.call("GET", "/api/admin/autopay", opener=adm)[1]
+        mine = [x for x in d["recent"] if x["ref"] == "999999999977"]
+        self.assertEqual((mine[0]["amount"], mine[0]["credited_to"]), (120.0, ""))
+        self.assertEqual(d["upi_balance"]["value"], 2000.0)
 
     def test_support_cannot_read_store_inventory_and_email_markup_rejected(self):
         app._hits.clear()
@@ -628,10 +646,10 @@ class AutoPay(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT balance FROM users WHERE id=?", (uid,)).fetchone()["balance"], 500)
 
     def test_short_payment_not_approved_and_email_before_submit(self):
-        self.ap.record_incoming(conn, "upi", "999999999991", 40000, "INR")  # email pehle
+        self.ap.record_incoming(conn, "upi", "999999999977", 40000, "INR")  # email pehle
         uid = mk("ap2@example.com")
-        d = store.create_deposit(conn, uid, "upi", "5.00", "999999999991")
-        self.assertFalse(self.ap.try_match_deposit(conn, "upi", "999999999991"))  # Rs400 < Rs500
+        d = store.create_deposit(conn, uid, "upi", "5.00", "999999999977")
+        self.assertFalse(self.ap.try_match_deposit(conn, "upi", "999999999977"))  # Rs400 < Rs500
         self.assertEqual(conn.execute("SELECT status FROM deposits WHERE id=?", (d["id"],)).fetchone()["status"], "pending")
         self.ap.record_incoming(conn, "upi", "999999999992", 50000, "INR")
         d2 = store.create_deposit(conn, uid, "upi", "5.00", "999999999992")
@@ -692,6 +710,40 @@ class AutoPay(unittest.TestCase):
         self.assertEqual(self.ap.poll_mail(conn, lambda: FakeIMAP()), 1)
         self.assertEqual(stored, [b"1", b"2"])
         self.assertIsNone(conn.execute("SELECT 1 FROM incoming WHERE ref='777777777777'").fetchone())  # DKIM nahi => ignore
+
+    def test_upi_balance_binance_balance_and_qr(self):
+        self.assertEqual(self.ap.parse_balance("You received \u20b9160.0 ... Updated Balance : \u20b9188.77"), 18877)
+        self.assertEqual(self.ap.parse_balance("Available balance is Rs. 1,250.50"), 125050)
+        self.assertIsNone(self.ap.parse_balance("no balance word here"))
+        raw = ("From: alerts@bank.example\nSubject: Credit alert\nAuthentication-Results: mx; dkim=pass\n\n"
+               "Rs. 500.00 credited. UTR 666666666666 Updated Balance: Rs 2,000.00").encode()
+
+        class FakeIMAP:
+            def login(self, u, p): pass
+            def select(self, b): return "OK", [b"1"]
+            def search(self, *a): return "OK", [b"1"]
+            def fetch(self, n, what): return "OK", [(b"x", raw)]
+            def store(self, n, *a): pass
+            def logout(self): pass
+
+        self.ap.poll_mail(conn, lambda: FakeIMAP())
+        val, at = get_settings(conn)["x_upi_balance"].split("|")
+        self.assertEqual(int(val), 200000)
+        calls = []
+
+        def fake(path, params, key, secret):
+            calls.append(path)
+            if path.endswith("/account"):
+                return {"balances": [{"asset": "USDT", "free": "12.5", "locked": "0.5"}, {"asset": "BNB", "free": "9", "locked": "0"}]}
+            return {"code": "000000", "data": []}
+
+        db.set_setting(conn, "binance_api_key", "K" * 10) if hasattr(db, "set_setting") else conn.execute("INSERT INTO settings(key,value) VALUES('binance_api_key','KKKKKKKKKK') ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+        conn.execute("INSERT INTO settings(key,value) VALUES('binance_api_secret','SSSSSSSSSS') ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+        ok, msg = self.ap.test_binance(conn, fake)
+        self.assertTrue(ok)
+        self.assertIn("USDT 13.00", msg)
+        self.assertNotIn("BNB", msg)
+        self.assertTrue(get_settings(conn)["x_binance_balance"].startswith("USDT 13.00|"))
 
     def test_binance_poll(self):
         uid = mk("ap4@example.com")
