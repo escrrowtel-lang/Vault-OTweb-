@@ -803,6 +803,25 @@ class AutoPay(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT balance FROM users WHERE id=?", (uid,)).fetchone()["balance"], 300)
         self.assertIsNone(conn.execute("SELECT 1 FROM incoming WHERE ref IN ('OUT1','BNB1')").fetchone())
 
+    def test_binance_exact_amount_auto_credit(self):
+        uid, uid2 = mk("bx1@example.com"), mk("bx2@example.com")
+        conn.execute("INSERT INTO settings(key,value) VALUES('binance_id','123456') ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+        conn.execute("INSERT INTO settings(key,value) VALUES('binance_auto','1') ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+        for k in ("binance_api_key", "binance_api_secret"):
+            conn.execute("INSERT INTO settings(key,value) VALUES(?,'XXXXXXXXXX') ON CONFLICT(key) DO UPDATE SET value=excluded.value", (k,))
+        d1 = store.create_binance_intent(conn, uid, "5.00")
+        d2 = store.create_binance_intent(conn, uid2, "5.00")
+        self.assertNotEqual(d1["pay_usd"], d2["pay_usd"])
+        self.assertTrue(5.0 < d1["pay_usd"] < 6.0)
+        data = {"code": "000000", "data": [{"orderType": "C2C", "transactionId": "REALID9999", "amount": "%.2f" % d1["pay_usd"], "currency": "USDT",
+                                            "transactionTime": int(time.time() * 1000)},
+                                           {"orderType": "C2C", "transactionId": "OTHER1", "amount": "5.99", "currency": "USDT", "transactionTime": int(time.time() * 1000)}]}
+        self.assertEqual(self.ap.poll_binance(conn, lambda *a: data), 1)
+        bal = lambda u: conn.execute("SELECT balance FROM users WHERE id=?", (u,)).fetchone()["balance"]
+        self.assertEqual((bal(uid), bal(uid2)), (int(round(d1["pay_usd"] * 100)), 0))
+        self.assertEqual(self.ap.poll_binance(conn, lambda *a: data), 0)
+        self.assertEqual(bal(uid), int(round(d1["pay_usd"] * 100)))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

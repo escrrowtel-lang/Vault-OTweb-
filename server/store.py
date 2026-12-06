@@ -684,6 +684,28 @@ def create_upi_intent(conn, user_id, amount):
         return {"id": cur.lastrowid, "amount": cents / 100, "pay_inr": (base + k) / 100, "expires_in": 2 * 3600}
 
 
+def create_binance_intent(conn, user_id, amount):
+    """Binance version of the exact-amount request: the payer sends e.g. 5.37 USDT (their own cents make it unique) and is credited
+    exactly what was sent, so nobody loses money to the extra cents."""
+    settings = get_settings(conn)
+    if "binance_id" not in settings["methods_enabled"].split(",") or not settings.get("binance_id"):
+        raise ApiError(400, "This payment method is currently unavailable")
+    cents = to_cents(amount)
+    _check_limits(settings, cents)
+    window = now() - 2 * 3600
+    with tx(conn):
+        if conn.execute("SELECT COUNT(*) n FROM deposits WHERE user_id=? AND method='binance_id' AND pay_paise>0 AND status='pending' AND created_at>?", (user_id, window)).fetchone()["n"] >= 3:
+            raise ApiError(429, "You already have open payment requests. Pay one of them, or wait for it to expire")
+        taken = {r["pay_paise"] for r in conn.execute("SELECT pay_paise FROM deposits WHERE method='binance_id' AND pay_paise>0 AND status='pending' AND created_at>?", (window,)).fetchall()}
+        free = [k for k in range(1, 100) if cents + k not in taken]
+        if not free:
+            raise ApiError(503, "Many payments are in progress for this amount. Please try again in a few minutes")
+        pay = cents + secrets.choice(free)
+        cur = conn.execute("INSERT INTO deposits(user_id,method,amount,reference,status,created_at,pay_paise) VALUES(?,?,?,?,'pending',?,?)",
+                           (user_id, "binance_id", pay, "AUTO-" + secrets.token_hex(6), now(), pay))
+        return {"id": cur.lastrowid, "amount": pay / 100, "pay_usd": pay / 100, "expires_in": 2 * 3600}
+
+
 def decide_deposit(conn, deposit_id, action, note=""):
     if action not in ("approve", "reject"):
         raise ApiError(400, "Invalid action")
