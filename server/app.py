@@ -1153,7 +1153,9 @@ def adm_settings_set(r):
             if k in allowed:
                 v = str(v).strip()
                 if k == "imap_pass":
-                    v = re.sub(r"\s+", "", v)   # Google shows app passwords as "abcd efgh ijkl mnop": the spaces are not part of it
+                    v = autopay.clean_secret(v)   # Google shows "abcd efgh ijkl mnop"; phones also paste invisible characters: none belong to the password
+                elif k in ("imap_user", "imap_host"):
+                    v = autopay.clean_secret(v)
                 if k in db.SECRET_SETTINGS and not v:
                     continue  # empty = keep the saved secret
                 if k in ("imap_host", "imap_user", "imap_pass", "binance_api_key", "binance_api_secret") and (len(v) > 300 or re.search(r"[\r\n\x00]", v)):

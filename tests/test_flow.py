@@ -891,6 +891,29 @@ class AutoPay(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT balance FROM users WHERE id=?", (uid,)).fetchone()["balance"], 300)
         self.assertIsNone(conn.execute("SELECT 1 FROM incoming WHERE ref IN ('OUT1','BNB1')").fetchone())
 
+    def test_app_password_cleaning_and_login_hint(self):
+        import autopay
+        self.assertEqual(autopay.clean_secret("abcd\u00a0efgh \u200bijkl\tmnop\n"), "abcdefghijklmnop")   # phone paste: nbsp, zero-width, tab
+        self.assertEqual(autopay.clean_secret("Pa$$w0rd!"), "Pa$$w0rd!")                                     # real symbols stay
+        conn.execute("UPDATE settings SET value='imap.example.com' WHERE key='imap_host'")
+        conn.execute("UPDATE settings SET value='me@example.com' WHERE key='imap_user'")
+        conn.execute("UPDATE settings SET value='short' WHERE key='imap_pass'")
+        import imaplib
+        orig = imaplib.IMAP4_SSL
+
+        class Bad:
+            def __init__(self, *a, **k): pass
+            def login(self, u, p): raise imaplib.IMAP4.error("[AUTHENTICATIONFAILED] Invalid credentials (Failure)")
+            def logout(self): pass
+        imaplib.IMAP4_SSL = Bad
+        try:
+            ok, msg = autopay.test_mail(conn)
+        finally:
+            imaplib.IMAP4_SSL = orig
+        self.assertFalse(ok)
+        self.assertIn("5 characters", msg)
+        self.assertIn("2-Step", msg)
+
     def test_binance_order_id_and_fam_ten_digit_utr(self):
         import autopay
         for k, v in (("binance_auto", "1"), ("binance_api_key", "XXXXXXXXXX"), ("binance_api_secret", "XXXXXXXXXX"), ("binance_id", "123456")):

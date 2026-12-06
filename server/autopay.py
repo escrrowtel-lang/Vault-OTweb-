@@ -20,6 +20,7 @@ import re
 import sys
 import threading
 import time
+import unicodedata
 import urllib.parse
 import urllib.request
 from decimal import Decimal, InvalidOperation
@@ -229,6 +230,12 @@ def try_match_deposit(conn, method, ref):
 
 
 # ------------------------------------------------------------------ UPI (IMAP)
+def clean_secret(v):
+    """Remove spaces and invisible characters (zero-width, non-breaking space, control characters) that a phone keyboard or a copy
+    from a web page adds. Visible characters, including symbols, are kept."""
+    return "".join(ch for ch in str(v) if unicodedata.category(ch) not in ("Zs", "Zl", "Zp", "Cc", "Cf"))
+
+
 def cfg(s, setting, env, default=""):
     """Admin-panel value first, server environment as fallback."""
     return (s.get(setting) or "").strip() or os.environ.get(env, default)
@@ -346,7 +353,8 @@ def poll_binance(conn, call=_binance_get):
 def friendly_mail_error(e):
     msg = str(e)
     if "AUTHENTICATIONFAILED" in msg.upper() or "invalid credentials" in msg.lower():
-        return "Gmail refused the login: use a 16-letter App Password made for THIS Gmail account (not the normal password) and make sure IMAP is on in Gmail settings"
+        return ("Gmail refused the login. Check: (1) 2-Step Verification is ON for this Gmail, (2) the App Password was created while signed in to THIS "
+                "Gmail (not another Google account on the phone), (3) IMAP is ON in Gmail settings, (4) re-type the new password and save")
     return msg[:140]
 
 
@@ -366,7 +374,10 @@ def test_mail(conn):
                 pass
         return True, "Email connected"
     except Exception as e:
-        return False, friendly_mail_error(e)
+        msg = friendly_mail_error(e)
+        if "AUTHENTICATIONFAILED" in str(e).upper() or "invalid credentials" in str(e).lower():
+            msg += " (the saved password has %d characters%s; a Gmail app password has exactly 16 letters)" % (len(pw), "" if pw.isascii() else " and unusual symbols")
+        return False, msg
 
 
 def test_binance(conn, call=_binance_get):
