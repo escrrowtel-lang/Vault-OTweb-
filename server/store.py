@@ -12,7 +12,9 @@ import payments
 from db import ApiError, tx, to_cents, get_settings
 
 EMAIL_RE = re.compile(r"^[^@\s<>\"'`]{1,64}@[^@\s<>\"'`]{1,255}\.[^@\s<>\"'`]{2,}$")  # no markup characters in an address
+PHONE_RE = re.compile(r"^\+?[0-9][0-9\-\s]{6,18}[0-9]$")
 SESSION_TTL = 30 * 86400
+COLLECT_LABEL = {"email": "Email", "phone": "Phone", "email_pass": "Email & password"}
 
 
 def now():
@@ -258,16 +260,19 @@ def public_catalog(conn):
     inv = stock_map(conn)
     apps = {a["id"]: a for a in conn.execute("SELECT * FROM apps WHERE active=1").fetchall()}
     prods_by_cat = _group(conn.execute("SELECT id,category_id,name,substr(description,1,180) AS description,image,glyph,color,mode,app_id,pinned FROM products WHERE active=1 ORDER BY pinned DESC,position,id").fetchall(), "category_id")
-    vars_by_prod = _group(conn.execute("SELECT id,product_id,name,price,stock,min_qty,max_qty FROM variations WHERE active=1 ORDER BY position,price,id").fetchall(), "product_id")
+    vars_by_prod = _group(conn.execute("SELECT id,product_id,name,price,stock,min_qty,max_qty,collect FROM variations WHERE active=1 ORDER BY position,price,id").fetchall(), "product_id")
     for c in conn.execute("SELECT * FROM categories WHERE active=1 ORDER BY position,id").fetchall():
         prods = []
         for p in prods_by_cat.get(c["id"], []):
             vs = []
             for v in vars_by_prod.get(p["id"], []):
                 stock = inv.get(v["id"], 0) if p["mode"] == "auto" else v["stock"]
+                # an admin-set "collect" on the plan wins; a supplier that itself requires an email still works if not overridden
+                collect = v["collect"] or ("email" if v["id"] in needs else "")
                 vs.append({"id": v["id"], "name": v["name"], "price": v["price"] / 100, "stock": stock,
                            "min_qty": v["min_qty"], "max_qty": v["max_qty"],
-                           "prebook": p["mode"] == "auto" and stock == 0, "needs_email": v["id"] in needs})
+                           "prebook": p["mode"] == "auto" and stock == 0,
+                           "needs_email": collect in ("email", "email_pass"), "collect": collect})
             if vs:
                 app = apps.get(p["app_id"] or 0)
                 # the app's single logo wins over a product's own image, so every product of an app looks the same
@@ -431,7 +436,7 @@ def _deliver_items(conn, variation_id, qty, order_id):
     return "\n".join(r["content"] for r in rows)
 
 
-def buy(conn, user_id, variation_id, qty, coupon_code="", email=""):
+def buy(conn, user_id, variation_id, qty, coupon_code="", email="", phone="", password=""):
     try:
         qty = int(qty)
         variation_id = int(variation_id)
@@ -452,13 +457,28 @@ def buy(conn, user_id, variation_id, qty, coupon_code="", email=""):
         si = conn.execute("SELECT si.supplier_id, si.external_id, si.needs_email, si.cost FROM supplier_items si "
                           "JOIN suppliers s ON s.id=si.supplier_id WHERE si.variation_id=? AND s.active=1 AND s.kind IN ('prodseller','buyer')",
                           (variation_id,)).fetchone() if v["mode"] == "manual" else None
+        # admin-set "collect" on the plan itself (works for any product: auto, manual, supplier-linked or self-made)
+        collect = v["collect"] or ("email" if (si and si["needs_email"]) else "")
         emails = ""
-        if si and si["needs_email"]:
-            emails = " ".join(str(email or "").split()).lower()
-            if not EMAIL_RE.match(emails) or "," in emails:
-                raise ApiError(400, "Enter the email address that should receive this subscription")
+        buyer_info = ""
+        if collect:
             if qty != 1:
                 raise ApiError(400, "This product can only be ordered one at a time")
+            if collect in ("email", "email_pass"):
+                emails = " ".join(str(email or "").split()).lower()
+                if not EMAIL_RE.match(emails) or "," in emails:
+                    raise ApiError(400, "Enter the email address that should receive this subscription")
+                buyer_info = "Email: %s" % emails
+            if collect == "email_pass":
+                pw = str(password or "")
+                if not pw or len(pw) > 200:
+                    raise ApiError(400, "Enter the account password for this subscription")
+                buyer_info += "\nPassword: %s" % pw
+            if collect == "phone":
+                ph = re.sub(r"\s+", "", str(phone or ""))
+                if not PHONE_RE.match(ph):
+                    raise ApiError(400, "Enter the phone number that should receive this subscription")
+                buyer_info = "Phone: %s" % ph
         stock = available(conn, variation_id, v["mode"])
         preorder = 0
         if v["mode"] == "auto":
@@ -483,9 +503,9 @@ def buy(conn, user_id, variation_id, qty, coupon_code="", email=""):
         status = "pending" if preorder else ("completed" if v["mode"] == "auto" else "processing")
         cur = conn.execute(
             "INSERT INTO orders(user_id,variation_id,product_name,plan_name,mode,qty,unit_price,discount,total,coupon_code,"
-            "preorder,status,created_at,updated_at,owner_id,owner_earn) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "preorder,status,buyer_info,created_at,updated_at,owner_id,owner_earn) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (user_id, variation_id, v["pname"], v["name"], v["mode"], qty, v["price"], discount, total,
-             coupon["code"] if coupon else "", preorder, status, t, t, owner, earn))
+             coupon["code"] if coupon else "", preorder, status, buyer_info, t, t, owner, earn))
         oid = cur.lastrowid
         credit(conn, user_id, -total, "order", oid)
         if coupon:
