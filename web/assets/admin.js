@@ -69,7 +69,8 @@
     return C.api("GET", "/api/admin/orders?status=" + f).then(function (d) {
       el.innerHTML = '<div class="bar"><select id="fs" class="search" style="max-width:200px">' + ["", "processing", "pending", "completed", "refunded", "cancelled"].map(function (s) { return '<option value="' + s + '"' + (s === f ? " selected" : "") + ">" + (s || "all") + "</option>"; }).join("") + "</select></div>" +
         (d.orders.length ? '<div class="tbl card"><table><tr><th>#</th><th>Date</th><th>User</th><th>Item</th><th>Total</th><th>Status</th><th></th></tr>' + d.orders.map(function (o) {
-          return "<tr><td>" + o.id + "</td><td>" + dt(o.created_at) + "</td><td>" + esc(o.email) + "</td><td>" + esc(o.product_name) + " · " + esc(o.plan_name) + " × " + o.qty + (o.preorder ? " <small>(pre-order)</small>" : "") + "</td><td>" + money(o.total) +
+          return "<tr><td>" + o.id + "</td><td>" + dt(o.created_at) + "</td><td>" + esc(o.email) + "</td><td>" + esc(o.product_name) + " · " + esc(o.plan_name) + " × " + o.qty + (o.preorder ? " <small>(pre-order)</small>" : "") +
+            (o.buyer_info ? '<div class="small mono" style="white-space:pre-wrap;margin-top:4px">' + esc(o.buyer_info) + "</div>" : "") + "</td><td>" + money(o.total) +
             '</td><td><span class="badge b-low">' + o.status + "</span>" + (o.supplier ? '<div class="small" style="margin-top:4px">→ ' + esc(o.supplier.name) + ": " + supChip(o.supplier).replace(/<div.*$/, "") + "</div>" : "") + "</td><td>" +
             (o.status === "processing" ? '<button class="btn btn-primary btn-sm" data-a="deliver" data-id="' + o.id + '">Deliver</button> ' : "") +
             (o.status === "completed" && o.delivery_text ? '<button class="btn btn-ghost btn-sm" data-a="view" data-id="' + o.id + '">View</button> ' : "") +
@@ -102,7 +103,8 @@
           h += '<div class="aprod"><div class="orow">' + '<div class="mhead" style="margin:0">' + C.icon(p, 44) + "<div><b>" + esc(p.name) + '</b>' + (p.pinned ? ' <span class="badge b-in">pinned</span>' : "") + ' <span class="badge ' + (p.mode === "auto" ? "b-in" : "b-pre") + '">' + p.mode + "</span>" + (p.quick_drop ? ' <span class="badge b-low">quick drop</span>' : "") + (p.active ? "" : ' <span class="badge b-out">hidden</span>') + "</div></div>" +
             '<div><button class="btn btn-ghost btn-sm" data-a="editprod" data-id="' + p.id + '">Edit</button> <button class="btn btn-ghost btn-sm" data-a="newvar" data-id="' + p.id + '">+ Plan</button></div></div>';
           if (p.variations.length) h += '<div class="tbl"><table><tr><th>Plan</th><th>Price</th><th>Qty</th><th>' + (p.mode === "auto" ? "Inventory" : "Stock") + "</th><th></th></tr>" + p.variations.map(function (v) {
-            return "<tr><td>" + esc(v.name) + (v.active ? "" : " <small>(hidden)</small>") + "</td><td>" + money(v.price) + "</td><td>" + v.min_qty + "–" + v.max_qty + "</td><td>" + v.available + '</td><td><button class="btn btn-ghost btn-sm" data-a="editvar" data-id="' + v.id + '">Edit</button> ' +
+            var COLLECT_LABEL = { email: "✉ Email", phone: "☎ Phone", email_pass: "✉ Email+Password" };
+            return "<tr><td>" + esc(v.name) + (v.active ? "" : " <small>(hidden)</small>") + (v.collect ? ' <span class="badge b-low">' + COLLECT_LABEL[v.collect] + "</span>" : "") + "</td><td>" + money(v.price) + "</td><td>" + v.min_qty + "–" + v.max_qty + "</td><td>" + v.available + '</td><td><button class="btn btn-ghost btn-sm" data-a="editvar" data-id="' + v.id + '">Edit</button> ' +
               (p.mode === "auto" ? '<button class="btn btn-primary btn-sm" data-a="inv" data-id="' + v.id + '">Inventory</button>' : "") + "</td></tr>";
           }).join("") + "</table></div>";
           h += "</div>";
@@ -130,6 +132,9 @@
         return [{ k: "name", label: "Plan name (1 Month, 1 Year…)" }, { k: "price", label: "Price (USD)", type: "number", step: "0.01" },
           { k: "min_qty", label: "Min qty", type: "number", def: 1 }, { k: "max_qty", label: "Max qty", type: "number", def: 1 }]
           .concat(mode === "manual" ? [{ k: "stock", label: "Stock (number)", type: "number", def: 0 }] : [])
+          .concat([{ k: "collect", label: "Ask the buyer for, at checkout (optional)", type: "select", options: [
+            ["", "Nothing"], ["email", "Email (where to deliver)"], ["phone", "Phone number (where to deliver)"],
+            ["email_pass", "Email & password (account to deliver into)"]] }])
           .concat([{ k: "position", label: "Sort order", type: "number", def: 0 }, { k: "active", label: "Visible", type: "checkbox", def: 1 }]);
       };
       el.onclick = function (e) {

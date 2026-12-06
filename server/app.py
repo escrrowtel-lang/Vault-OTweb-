@@ -295,7 +295,8 @@ def api_buy(r):
     if limited(("buy", r.user["id"]), 20, 60):
         raise ApiError(429, "Please wait a moment and try again")
     vid, qty = r.need("variation_id", "qty")
-    oid = store.buy(r.conn, r.user["id"], vid, qty, r.body.get("coupon", ""), str(r.body.get("email", ""))[:255])
+    oid = store.buy(r.conn, r.user["id"], vid, qty, r.body.get("coupon", ""), str(r.body.get("email", ""))[:255],
+                    str(r.body.get("phone", ""))[:40], str(r.body.get("password", ""))[:200])
     so = r.conn.execute("SELECT id FROM supplier_orders WHERE order_id=? AND status='queued'", (oid,)).fetchone()
     if so:
         fulfil.kick(so["id"])
@@ -749,6 +750,13 @@ def adm_product(r):
     return {"ok": True}
 
 
+def _collect(v):
+    v = str(v or "")
+    if v not in ("", "email", "phone", "email_pass"):
+        raise ApiError(400, "Invalid 'collect from buyer' option")
+    return v
+
+
 @route("POST", "/api/admin/variation", "admin")
 def adm_variation(r):
     pid, name, price = r.need("product_id", "name", "price")
@@ -759,14 +767,15 @@ def adm_variation(r):
     if not r.conn.execute("SELECT 1 FROM products WHERE id=?", (_int(pid),)).fetchone():
         raise ApiError(404, "Product not found")
     cents = to_cents(price)
+    collect = _collect(b.get("collect"))
     if b.get("id"):
-        r.conn.execute("UPDATE variations SET name=?,price=?,min_qty=?,max_qty=?,stock=?,position=?,active=? WHERE id=?",
+        r.conn.execute("UPDATE variations SET name=?,price=?,min_qty=?,max_qty=?,stock=?,position=?,active=?,collect=? WHERE id=?",
                        (str(name).strip()[:60], cents, mn, mx, max(0, _int(b.get("stock"))), _int(b.get("position")),
-                        _b(b.get("active", 1)), _int(b["id"])))
+                        _b(b.get("active", 1)), collect, _int(b["id"])))
     else:
-        r.conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock,position,active) VALUES(?,?,?,?,?,?,?,?)",
+        r.conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock,position,active,collect) VALUES(?,?,?,?,?,?,?,?,?)",
                        (_int(pid), str(name).strip()[:60], cents, mn, mx, max(0, _int(b.get("stock"))), _int(b.get("position")),
-                        _b(b.get("active", 1))))
+                        _b(b.get("active", 1)), collect))
     return {"ok": True}
 
 

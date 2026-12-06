@@ -87,7 +87,8 @@ CREATE TABLE IF NOT EXISTS variations(
   max_qty INTEGER NOT NULL DEFAULT 1,
   stock INTEGER NOT NULL DEFAULT 0 CHECK(stock >= 0),
   position INTEGER NOT NULL DEFAULT 0,
-  active INTEGER NOT NULL DEFAULT 1
+  active INTEGER NOT NULL DEFAULT 1,
+  collect TEXT NOT NULL DEFAULT '' CHECK(collect IN ('','email','phone','email_pass'))
 );
 CREATE TABLE IF NOT EXISTS inventory(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -113,6 +114,7 @@ CREATE TABLE IF NOT EXISTS orders(
   preorder INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL CHECK(status IN ('pending','processing','completed','cancelled','refunded')),
   delivery_text TEXT NOT NULL DEFAULT '',
+  buyer_info TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -364,7 +366,9 @@ MIGRATIONS = [("suppliers", "kind", "TEXT NOT NULL DEFAULT 'generic'"), ("suppli
               ("suppliers", "rate", "TEXT NOT NULL DEFAULT ''"),
               ("suppliers", "sync_note", "TEXT NOT NULL DEFAULT ''"),
               ("suppliers", "synced_at", "INTEGER NOT NULL DEFAULT 0"),
-              ("users", "google_sub", "TEXT NOT NULL DEFAULT ''")]
+              ("users", "google_sub", "TEXT NOT NULL DEFAULT ''"),
+              ("variations", "collect", "TEXT NOT NULL DEFAULT ''"),
+              ("orders", "buyer_info", "TEXT NOT NULL DEFAULT ''")]
 
 
 def _migrate(c):
