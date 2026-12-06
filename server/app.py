@@ -501,14 +501,15 @@ def staff_variation(r):
     cents = to_cents(price)
     if cents <= 0:
         raise ApiError(400, "Enter a price above zero")
+    collect = _collect(b.get("collect"))
     if b.get("id"):
-        cur = r.conn.execute("UPDATE variations SET name=?,price=?,min_qty=?,max_qty=?,active=? WHERE id=? AND product_id=?",
-                             (str(name).strip()[:60], cents, mn, mx, _b(b.get("active", 1)), _int(b["id"]), _int(pid)))
+        cur = r.conn.execute("UPDATE variations SET name=?,price=?,min_qty=?,max_qty=?,active=?,collect=? WHERE id=? AND product_id=?",
+                             (str(name).strip()[:60], cents, mn, mx, _b(b.get("active", 1)), collect, _int(b["id"]), _int(pid)))
         if cur.rowcount == 0:
             raise ApiError(404, "Plan not found")
     else:
-        r.conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock,position,active) VALUES(?,?,?,?,?,0,0,?)",
-                       (_int(pid), str(name).strip()[:60], cents, mn, mx, _b(b.get("active", 1))))
+        r.conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock,position,active,collect) VALUES(?,?,?,?,?,0,0,?,?)",
+                       (_int(pid), str(name).strip()[:60], cents, mn, mx, _b(b.get("active", 1)), collect))
     return {"ok": True}
 
 
@@ -545,15 +546,15 @@ def quick_add(r):
         mn, mx = max(1, _int(pl.get("min_qty"), 1)), max(1, _int(pl.get("max_qty"), 1))
         if mx < mn:
             raise ApiError(400, "Max quantity cannot be less than min quantity (%s)" % pn)
-        clean.append((pn, price, mn, mx, [l for l in str(pl.get("items", "")).splitlines() if l.strip()]))
+        clean.append((pn, price, mn, mx, [l for l in str(pl.get("items", "")).splitlines() if l.strip()], _collect(pl.get("collect"))))
     owner = 0 if is_admin else r.user["id"]
     with tx(r.conn):
         cur = r.conn.execute("INSERT INTO products(category_id,name,description,image,glyph,color,mode,active,app_id,owner_id) VALUES(?,?,?,?,?,?,'auto',?,?,?)",
                              (cat, name, str(b.get("description", ""))[:4000], _image(b.get("image")), "star", "#0ea5e9", _b(b.get("active", 1)), app_id, owner))
         pid = cur.lastrowid
         vids = []
-        for i, (pn, price, mn, mx, _items) in enumerate(clean):
-            vids.append(r.conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock,position,active) VALUES(?,?,?,?,?,0,?,1)", (pid, pn, price, mn, mx, i)).lastrowid)
+        for i, (pn, price, mn, mx, _items, collect) in enumerate(clean):
+            vids.append(r.conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock,position,active,collect) VALUES(?,?,?,?,?,0,?,1,?)", (pid, pn, price, mn, mx, i, collect)).lastrowid)
     added = 0
     for vid, c in zip(vids, clean):
         if c[4]:

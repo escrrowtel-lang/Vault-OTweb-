@@ -195,6 +195,7 @@
       var appOpts = '<option value="0">— no app —</option>' + meta.apps.map(function (a) { return '<option value="' + a.id + '">' + esc(a.name) + "</option>"; }).join("");
       var catOpts = '<option value="0">Auto (same as the app)</option>' + meta.categories.map(function (c) { return '<option value="' + c.id + '">' + esc(c.name) + "</option>"; }).join("");
       var planRow = '<div class="card inner qa-plan" style="margin-top:10px;padding:12px"><div class="grid" style="grid-template-columns:2fr 1fr 1fr 1fr;gap:8px"><label class="fld"><span>Plan name</span><input class="pn" placeholder="1 Month"></label><label class="fld"><span>Price (USD)</span><input class="pp" type="number" step="0.01"></label><label class="fld"><span>Min qty</span><input class="pmin" type="number" value="1"></label><label class="fld"><span>Max qty</span><input class="pmax" type="number" value="1"></label></div>' +
+        '<label class="fld"><span>Ask the buyer for, at checkout (optional)</span><select class="pco"><option value="">Nothing</option><option value="email">Email (where to deliver)</option><option value="phone">Phone number (where to deliver)</option><option value="email_pass">Email &amp; password (account to deliver into)</option></select></label>' +
         '<label class="fld"><span>Inventory for this plan (one per line: account, link or code)</span><textarea class="pit" rows="3" placeholder="email:password"></textarea></label><button type="button" class="btn btn-ghost btn-sm qa-rm">Remove plan</button></div>';
       var m = C.modal('<h3>⚡ Quick add product</h3><form class="form" id="qaf"><label class="fld"><span>App (the logo + name will show on this product)</span><select name="app_id">' + appOpts + '</select></label>' +
         '<label class="fld"><span>Category</span><select name="category_id">' + catOpts + '</select></label><label class="fld"><span>Product name</span><input name="name" required></label>' +
@@ -206,7 +207,7 @@
       f.onsubmit = function (e) {
         e.preventDefault();
         var plans = [].map.call(f.querySelectorAll(".qa-plan"), function (r) {
-          return { name: $(".pn", r).value, price: $(".pp", r).value, min_qty: $(".pmin", r).value, max_qty: $(".pmax", r).value, items: $(".pit", r).value };
+          return { name: $(".pn", r).value, price: $(".pp", r).value, min_qty: $(".pmin", r).value, max_qty: $(".pmax", r).value, items: $(".pit", r).value, collect: $(".pco", r).value };
         });
         C.busy($("button[type=submit]", f), function () {
           return P("/api/staff/quickadd", { app_id: parseInt(f.elements.app_id.value, 10), category_id: parseInt(f.elements.category_id.value, 10), name: f.elements.name.value, description: f.elements.description.value, plans: plans }).then(function (r) {
@@ -261,7 +262,8 @@
         var p = prods[id];
         h += '<div class="card" style="margin-bottom:14px"><div class="orow"><div class="mhead" style="margin:0">' + C.icon(p, 44) + "<div><b>" + esc(p.name) + "</b>" + (p.active ? "" : ' <span class="badge b-out">hidden</span>') + '</div></div><div><button class="btn btn-ghost btn-sm" data-a="editprod" data-id="' + p.id + '">Edit</button> <button class="btn btn-ghost btn-sm" data-a="newvar" data-id="' + p.id + '">+ Plan</button></div></div>';
         if (p.variations.length) h += '<div class="tbl"><table><tr><th>Plan</th><th>Price</th><th>Qty</th><th>In stock</th><th></th></tr>' + p.variations.map(function (v) {
-          return "<tr><td>" + esc(v.name) + (v.active ? "" : " <small>(hidden)</small>") + "</td><td>" + money(v.price) + "</td><td>" + v.min_qty + "–" + v.max_qty + "</td><td>" + v.available + '</td><td><button class="btn btn-ghost btn-sm" data-a="editvar" data-id="' + v.id + '">Edit</button> <button class="btn btn-primary btn-sm" data-a="inv" data-id="' + v.id + '">Inventory</button></td></tr>';
+          var COLLECT_LABEL = { email: "✉ Email", phone: "☎ Phone", email_pass: "✉ Email+Password" };
+          return "<tr><td>" + esc(v.name) + (v.active ? "" : " <small>(hidden)</small>") + (v.collect ? ' <span class="badge b-low">' + COLLECT_LABEL[v.collect] + "</span>" : "") + "</td><td>" + money(v.price) + "</td><td>" + v.min_qty + "–" + v.max_qty + "</td><td>" + v.available + '</td><td><button class="btn btn-ghost btn-sm" data-a="editvar" data-id="' + v.id + '">Edit</button> <button class="btn btn-primary btn-sm" data-a="inv" data-id="' + v.id + '">Inventory</button></td></tr>';
         }).join("") + "</table></div>";
         h += "</div>";
       });
@@ -271,7 +273,11 @@
         { k: "app_id", label: "App (optional)", type: "select", options: [[0, "— no app —"]].concat(meta.apps.map(function (a) { return [a.id, a.name]; })), def: 0 },
         { k: "name", label: "Product name" }, { k: "description", label: "Description (activation steps etc.)", type: "textarea", rows: 5 },
         { k: "image", label: "Image (optional)", type: "image" }, { k: "active", label: "Visible", type: "checkbox", def: 1 }];
-      var varF = [{ k: "name", label: "Plan name (1 Month, 1 Year…)" }, { k: "price", label: "Price (USD)", type: "number", step: "0.01" }, { k: "min_qty", label: "Min qty", type: "number", def: 1 }, { k: "max_qty", label: "Max qty", type: "number", def: 1 }, { k: "active", label: "Visible", type: "checkbox", def: 1 }];
+      var varF = [{ k: "name", label: "Plan name (1 Month, 1 Year…)" }, { k: "price", label: "Price (USD)", type: "number", step: "0.01" }, { k: "min_qty", label: "Min qty", type: "number", def: 1 }, { k: "max_qty", label: "Max qty", type: "number", def: 1 },
+        { k: "collect", label: "Ask the buyer for, at checkout (optional)", type: "select", options: [
+          ["", "Nothing"], ["email", "Email (where to deliver)"], ["phone", "Phone number (where to deliver)"],
+          ["email_pass", "Email & password (account to deliver into)"]] },
+        { k: "active", label: "Visible", type: "checkbox", def: 1 }];
       var save = function (path, extra) { return function (v) { return P(path, Object.assign({}, v, extra)).then(function () { ok(); reload(); }); }; };
       el.onclick = function (e) {
         var b = e.target.closest("[data-a]"); if (!b) return;

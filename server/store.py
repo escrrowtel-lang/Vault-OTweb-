@@ -259,7 +259,7 @@ def public_catalog(conn):
     inv = stock_map(conn)
     apps = {a["id"]: a for a in conn.execute("SELECT * FROM apps WHERE active=1").fetchall()}
     prods_by_cat = _group(conn.execute("SELECT id,category_id,name,substr(description,1,180) AS description,image,glyph,color,mode,app_id,pinned FROM products WHERE active=1 ORDER BY pinned DESC,position,id").fetchall(), "category_id")
-    vars_by_prod = _group(conn.execute("SELECT id,product_id,name,price,stock,min_qty,max_qty FROM variations WHERE active=1 ORDER BY position,price,id").fetchall(), "product_id")
+    vars_by_prod = _group(conn.execute("SELECT id,product_id,name,price,stock,min_qty,max_qty,collect FROM variations WHERE active=1 ORDER BY position,price,id").fetchall(), "product_id")
     for c in conn.execute("SELECT * FROM categories WHERE active=1 ORDER BY position,id").fetchall():
         prods = []
         for p in prods_by_cat.get(c["id"], []):
