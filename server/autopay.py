@@ -30,7 +30,7 @@ import store
 from db import ApiError, connect, get_settings, tx
 
 AMOUNT_RE = re.compile(r"(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)", re.I)
-UTR_LABEL_RE = re.compile(r"(?:utr|rrn|ref(?:erence)?(?:\s*(?:no|number|id))?|upi\s*ref\w*)\D{0,12}(\d{12})\b", re.I)
+UTR_LABEL_RE = re.compile(r"(?:utr|rrn|ref(?:erence)?(?:\s*(?:no|number|id))?|upi\s*ref\w*)\D{0,12}(\d{10,12})\b", re.I)   # normal UPI: 12 digits; FamApp prints a 10-digit UTR
 TWELVE_RE = re.compile(r"(?<!\d)(\d{12})(?!\d)")
 CREDIT_RE = re.compile(r"credited|received|credit of|money in|deposited", re.I)
 DEBIT_RE = re.compile(r"debited|sent to|paid to|withdrawn", re.I)
@@ -160,15 +160,17 @@ def record_incoming(conn, source, ref, amount, currency=""):
         return True
 
 
-def match_incoming(conn, source, ref):
-    """Pending deposit se milao; amount kaafi ho to approve. True agar approve hua."""
+def match_incoming(conn, source, ref, alts=()):
+    """Pending deposit se milao; amount kaafi ho to approve. True agar approve hua.
+    `alts`: other IDs of the same payment (Binance shows an Order ID and a Transaction ID: the payer may type either)."""
     settings = get_settings(conn)
     method = "upi" if source == "upi" else "binance_id"
     inc = conn.execute("SELECT * FROM incoming WHERE source=? AND ref=?", (source, ref)).fetchone()
     if not inc or inc["deposit_id"]:
         return False
-    d = conn.execute("SELECT * FROM deposits WHERE method=? AND reference=? AND status='pending'",
-                     (method, ref)).fetchone()
+    ids = [x for x in (ref,) + tuple(alts) if x]
+    d = conn.execute("SELECT * FROM deposits WHERE method=? AND status='pending' AND reference IN (%s) ORDER BY id LIMIT 1" % ",".join("?" * len(ids)),
+                     (method,) + tuple(ids)).fetchone()
     if not d:
         return False
     if source == "upi":
@@ -191,33 +193,36 @@ INTENT_WINDOW = 2 * 3600
 
 def expire_intents(conn):
     """Unpaid 'pay this exact amount' requests are closed after 2 hours so they do not pile up in the admin list."""
-    if not conn.execute("SELECT 1 FROM deposits WHERE method IN ('upi','binance_id') AND pay_paise>0 AND status='pending' AND created_at<? LIMIT 1", (store.now() - INTENT_WINDOW,)).fetchone():
+    if not conn.execute("SELECT 1 FROM deposits WHERE method='upi' AND pay_paise>0 AND status='pending' AND created_at<? LIMIT 1", (store.now() - INTENT_WINDOW,)).fetchone():
         return
     with tx(conn):
-        conn.execute("UPDATE deposits SET status='rejected', note='expired: no payment received', decided_at=? WHERE method IN ('upi','binance_id') AND pay_paise>0 AND status='pending' AND created_at<?",
+        conn.execute("UPDATE deposits SET status='rejected', note='expired: no payment received', decided_at=? WHERE method='upi' AND pay_paise>0 AND status='pending' AND created_at<?",
                      (store.now(), store.now() - INTENT_WINDOW))
 
 
-def match_by_amount(conn, amount, when, source_ref, method="upi"):
-    """A payment whose reference matches no request: it belongs to the one open 'pay exactly this amount' request with that amount
-    (every open request has its own amount). `amount` is paise for UPI and cents for Binance."""
-    d = conn.execute("SELECT * FROM deposits WHERE method=? AND status='pending' AND pay_paise=? AND created_at<=? AND created_at>?",
-                     (method, amount, when + 120, store.now() - INTENT_WINDOW)).fetchone()   # the payment must not be older than the request
+def match_by_amount(conn, paise, when, source_ref):
+    """A UPI alert with no usable reference: it belongs to the one open 'pay exactly this amount' request with that amount (every open request has its own amount)."""
+    d = conn.execute("SELECT * FROM deposits WHERE method='upi' AND status='pending' AND pay_paise=? AND created_at<=? AND created_at>?",
+                     (paise, when + 120, store.now() - INTENT_WINDOW)).fetchone()   # the mail must not be older than the request
     if not d:
         return False
     try:
-        store.decide_deposit(conn, d["id"], "approve", "auto-verified (%s exact amount)" % ("UPI" if method == "upi" else "Binance"))
+        store.decide_deposit(conn, d["id"], "approve", "auto-verified (UPI exact amount)")
     except ApiError:
         return False
     with tx(conn):
-        conn.execute("UPDATE incoming SET deposit_id=? WHERE source=? AND ref=? AND deposit_id IS NULL", (d["id"], method, source_ref))
+        conn.execute("UPDATE incoming SET deposit_id=? WHERE source='upi' AND ref=? AND deposit_id IS NULL", (d["id"], source_ref))
     return True
 
 
 def try_match_deposit(conn, method, ref):
     """Deposit submit hote hi try karo (email pehle aa chuki ho sakti hai)."""
     try:
-        return match_incoming(conn, "upi" if method == "upi" else "binance_id", ref)
+        if match_incoming(conn, "upi" if method == "upi" else "binance_id", ref):
+            return True
+        if method != "upi":
+            WAKE.set()   # the typed ID may be Binance's Order ID: the poller knows both IDs and settles it within seconds
+        return False
     except Exception as e:  # submit kabhi fail na ho
         print("autopay match error: %s" % e, file=sys.stderr)
         return False
@@ -297,20 +302,14 @@ def poll_binance(conn, call=_binance_get):
             amt = Decimal(str(t.get("amount")))
         except InvalidOperation:
             continue
-        tid = str(t.get("transactionId", ""))
+        tid, oid = str(t.get("transactionId") or ""), str(t.get("orderId") or "")
+        tid = tid or oid
         if amt <= 0 or cur not in STABLE or not tid:
             continue  # sirf incoming stablecoin; baaki (BNB etc.) admin manual
         cents = int((amt * 100).to_integral_value(rounding="ROUND_DOWN"))
-        new = record_incoming(conn, "binance_id", tid, cents, cur)
-        if match_incoming(conn, "binance_id", tid):
+        record_incoming(conn, "binance_id", tid, cents, cur)
+        if match_incoming(conn, "binance_id", tid, (oid,)):   # the payer may have typed either the Order ID or the Transaction ID
             n += 1
-        elif new:   # the ID the payer typed does not match anything (Binance shows several IDs): fall back to the exact amount
-            try:
-                ts = int(t.get("transactionTime") or 0) // 1000 or int(time.time())
-            except (TypeError, ValueError):
-                ts = int(time.time())
-            if match_by_amount(conn, cents, ts, tid, "binance_id"):
-                n += 1
     return n
 
 

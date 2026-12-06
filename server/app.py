@@ -363,13 +363,6 @@ def api_upi_intent(r):
     return store.create_upi_intent(r.conn, r.user["id"], r.body.get("amount", 0))
 
 
-@route("POST", "/api/deposits/binance-intent")
-def api_binance_intent(r):
-    if limited(("binint", r.user["id"]), 10, 3600):
-        raise ApiError(429, "Too many requests. Please try again later")
-    return store.create_binance_intent(r.conn, r.user["id"], r.body.get("amount", 0))
-
-
 @route("GET", "/api/referral")
 def api_referral(r):
     n = r.conn.execute("SELECT COUNT(*) n FROM users WHERE referred_by=?", (r.user["id"],)).fetchone()["n"]

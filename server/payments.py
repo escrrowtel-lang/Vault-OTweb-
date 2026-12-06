@@ -11,7 +11,7 @@ from decimal import Decimal
 from db import ApiError
 
 TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
-UTR_RE = re.compile(r"^\d{12}$")
+UTR_RE = re.compile(r"^\d{10,12}$")   # UPI apps: 12 digits; FamApp: 10-digit UTR
 FAM_RE = re.compile(r"^FM[A-Z0-9]{8,30}$")   # FamApp shows its own transaction ID instead of a UTR
 TX_RE = re.compile(r"^0x[0-9a-fA-F]{64}$")
 BINANCE_REF_RE = re.compile(r"^[A-Za-z0-9_\-]{6,64}$")
@@ -34,7 +34,7 @@ def validate_reference(method, ref):
         if FAM_RE.match(ref.upper()):
             ref = ref.upper()
         elif not UTR_RE.match(ref):
-            raise ApiError(400, "Enter the 12-digit UTR (FamApp users: the Transaction ID that starts with FM)")
+            raise ApiError(400, "Enter the UTR (12 digits; FamApp: 10 digits) or the FamApp Transaction ID that starts with FM")
     elif method == "binance_id":
         if not BINANCE_REF_RE.match(ref):
             raise ApiError(400, "Invalid Binance transaction/order ID")

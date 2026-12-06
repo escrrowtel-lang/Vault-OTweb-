@@ -891,28 +891,34 @@ class AutoPay(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT balance FROM users WHERE id=?", (uid,)).fetchone()["balance"], 300)
         self.assertIsNone(conn.execute("SELECT 1 FROM incoming WHERE ref IN ('OUT1','BNB1')").fetchone())
 
-    def test_binance_exact_amount_auto_credit(self):
-        uid, uid2 = mk("bx1@example.com"), mk("bx2@example.com")
-        conn.execute("INSERT INTO settings(key,value) VALUES('binance_id','123456') ON CONFLICT(key) DO UPDATE SET value=excluded.value")
-        conn.execute("INSERT INTO settings(key,value) VALUES('binance_auto','1') ON CONFLICT(key) DO UPDATE SET value=excluded.value")
-        for k in ("binance_api_key", "binance_api_secret"):
-            conn.execute("INSERT INTO settings(key,value) VALUES(?,'XXXXXXXXXX') ON CONFLICT(key) DO UPDATE SET value=excluded.value", (k,))
-        d1 = store.create_binance_intent(conn, uid, "5.00")
-        d2 = store.create_binance_intent(conn, uid2, "5.00")
-        self.assertNotEqual(d1["pay_usd"], d2["pay_usd"])
-        self.assertTrue(5.0 < d1["pay_usd"] < 6.0)
-        data = {"code": "000000", "data": [{"orderType": "C2C", "transactionId": "REALID9999", "amount": "%.2f" % d1["pay_usd"], "currency": "USDT",
-                                            "transactionTime": int(time.time() * 1000)},
-                                           {"orderType": "C2C", "transactionId": "OTHER1", "amount": "5.99", "currency": "USDT", "transactionTime": int(time.time() * 1000)}]}
-        self.assertEqual(self.ap.poll_binance(conn, lambda *a: data), 1)
-        bal = lambda u: conn.execute("SELECT balance FROM users WHERE id=?", (u,)).fetchone()["balance"]
-        self.assertEqual((bal(uid), bal(uid2)), (int(round(d1["pay_usd"] * 100)), 0))
-        self.assertEqual(self.ap.poll_binance(conn, lambda *a: data), 0)
-        self.assertEqual(bal(uid), int(round(d1["pay_usd"] * 100)))
-
-
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
+    def test_binance_order_id_and_fam_ten_digit_utr(self):
+        import autopay
+        for k, v in (("binance_auto", "1"), ("binance_api_key", "XXXXXXXXXX"), ("binance_api_secret", "XXXXXXXXXX"), ("binance_id", "123456")):
+            conn.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (k, v))
+        uid = mk("bx1@example.com")
+        bal = lambda: conn.execute("SELECT balance FROM users WHERE id=?", (uid,)).fetchone()["balance"]
+        now = int(time.time() * 1000)
+        pay = lambda tid, oid, amt: {"code": "000000", "data": [{"orderType": "C2C", "transactionId": tid, "orderId": oid, "amount": amt, "currency": "USDT", "transactionTime": now}]}
+        # payer types Binance's ORDER ID (not the transaction ID): still found, credited exactly the amount asked for
+        store.create_deposit(conn, uid, "binance_id", 5, "ORDER777")
+        self.assertEqual(autopay.poll_binance(conn, lambda *a: pay("TXN999", "ORDER777", "5.00")), 1)
+        self.assertEqual(bal(), 500)
+        self.assertEqual(autopay.poll_binance(conn, lambda *a: pay("TXN999", "ORDER777", "5.00")), 0)   # polled again: never credited twice
+        self.assertEqual(bal(), 500)
+        # typing the transaction ID works too
+        store.create_deposit(conn, uid, "binance_id", 5, "TXN888")
+        self.assertEqual(autopay.poll_binance(conn, lambda *a: pay("TXN888", "O888", "5.00")), 1)
+        self.assertEqual(bal(), 1000)
+        # less money than asked: stays for the admin; the exact amount is never padded with extra cents
+        store.create_deposit(conn, uid, "binance_id", 5, "TXN555")
+        self.assertEqual(autopay.poll_binance(conn, lambda *a: pay("TXN555", "O555", "4.00")), 0)
+        self.assertEqual(bal(), 1000)
+        # FamApp prints a 10-digit UTR; normal UPI apps 12 digits
+        self.assertEqual(autopay.parse_alert("Rs. 100.00 credited to your account. UTR: 1234567890 on FamApp"), (10000, "1234567890"))
+        self.assertEqual(payments.validate_reference("upi", "1234567890"), "1234567890")
+        self.assertEqual(payments.validate_reference("upi", "123456789012"), "123456789012")
+        with self.assertRaises(ApiError):
+            payments.validate_reference("upi", "123456789")
 
 
 class SupplierFulfil(unittest.TestCase):
