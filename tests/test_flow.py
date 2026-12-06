@@ -309,9 +309,9 @@ class Http(unittest.TestCase):
         self.assertEqual(self.call("POST", "/api/admin/settings", {"upi_qr": "javascript:alert(1)"}, opener=adm)[0], 400)
         self.assertEqual(self.call("POST", "/api/admin/settings", {"upi_qr": "/uploads/qr1.png", "methods_enabled": "upi"}, opener=adm)[0], 200)
         self.assertEqual(self.call("GET", "/api/settings")[1]["upi_qr"], "/uploads/qr1.png")
-        autopay.record_incoming(conn, "upi", "999999999977", 12000, "INR")
+        autopay.record_incoming(conn, "upi", "123400009999", 12000, "INR")
         d = self.call("GET", "/api/admin/autopay", opener=adm)[1]
-        mine = [x for x in d["recent"] if x["ref"] == "999999999977"]
+        mine = [x for x in d["recent"] if x["ref"] == "123400009999"]
         self.assertEqual((mine[0]["amount"], mine[0]["credited_to"]), (120.0, ""))
         self.assertEqual(d["upi_balance"]["value"], 2000.0)
 
@@ -646,10 +646,10 @@ class AutoPay(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT balance FROM users WHERE id=?", (uid,)).fetchone()["balance"], 500)
 
     def test_short_payment_not_approved_and_email_before_submit(self):
-        self.ap.record_incoming(conn, "upi", "999999999977", 40000, "INR")  # email pehle
+        self.ap.record_incoming(conn, "upi", "999999999991", 40000, "INR")  # email pehle
         uid = mk("ap2@example.com")
-        d = store.create_deposit(conn, uid, "upi", "5.00", "999999999977")
-        self.assertFalse(self.ap.try_match_deposit(conn, "upi", "999999999977"))  # Rs400 < Rs500
+        d = store.create_deposit(conn, uid, "upi", "5.00", "999999999991")
+        self.assertFalse(self.ap.try_match_deposit(conn, "upi", "999999999991"))  # Rs400 < Rs500
         self.assertEqual(conn.execute("SELECT status FROM deposits WHERE id=?", (d["id"],)).fetchone()["status"], "pending")
         self.ap.record_incoming(conn, "upi", "999999999992", 50000, "INR")
         d2 = store.create_deposit(conn, uid, "upi", "5.00", "999999999992")
