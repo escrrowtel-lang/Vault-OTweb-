@@ -361,6 +361,7 @@ MIGRATIONS = [("suppliers", "kind", "TEXT NOT NULL DEFAULT 'generic'"), ("suppli
               ("products", "owner_id", "INTEGER NOT NULL DEFAULT 0"),
               ("orders", "owner_id", "INTEGER NOT NULL DEFAULT 0"),
               ("orders", "owner_earn", "INTEGER NOT NULL DEFAULT 0"),
+              ("deposits", "pay_paise", "INTEGER NOT NULL DEFAULT 0"),
               ("apps", "pinned", "INTEGER NOT NULL DEFAULT 0"),
               ("suppliers", "rate", "TEXT NOT NULL DEFAULT ''"),
               ("suppliers", "sync_note", "TEXT NOT NULL DEFAULT ''"),

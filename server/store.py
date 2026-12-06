@@ -1,5 +1,6 @@
 """Business logic: wallet, orders, inventory, deposits, referral."""
 import hashlib
+from decimal import Decimal, InvalidOperation
 import hmac
 import os
 import threading
@@ -654,6 +655,33 @@ def create_deposit(conn, user_id, method, amount, reference, rpc=payments.rpc_ca
 def _check_limits_min_only(settings, cents):
     if cents < to_cents(settings["min_deposit"]):
         raise ApiError(400, "The minimum deposit is $%s" % settings["min_deposit"])
+
+
+def create_upi_intent(conn, user_id, amount):
+    """'Pay exactly this amount' request: every open request gets its own paise (e.g. Rs 160.37), so the alert mail alone
+    tells us who paid - no UTR needed (FamPay mails do not contain one)."""
+    settings = get_settings(conn)
+    if "upi" not in settings["methods_enabled"].split(","):
+        raise ApiError(400, "This payment method is currently unavailable")
+    cents = to_cents(amount)
+    _check_limits(settings, cents)
+    try:
+        rate = Decimal(settings.get("usd_inr_rate") or "100")
+    except InvalidOperation:
+        rate = Decimal(100)
+    base = int((Decimal(cents) * rate).to_integral_value())          # cents -> paise
+    window = now() - 2 * 3600
+    with tx(conn):
+        if conn.execute("SELECT COUNT(*) n FROM deposits WHERE user_id=? AND method='upi' AND pay_paise>0 AND status='pending' AND created_at>?", (user_id, window)).fetchone()["n"] >= 3:
+            raise ApiError(429, "You already have open payment requests. Pay one of them, or wait for it to expire")
+        taken = {r["pay_paise"] for r in conn.execute("SELECT pay_paise FROM deposits WHERE method='upi' AND pay_paise>0 AND status='pending' AND created_at>?", (window,)).fetchall()}
+        free = [k for k in range(1, 100) if base + k not in taken]
+        if not free:
+            raise ApiError(503, "Many payments are in progress for this amount. Please try again in a few minutes")
+        k = secrets.choice(free)
+        cur = conn.execute("INSERT INTO deposits(user_id,method,amount,reference,status,created_at,pay_paise) VALUES(?,?,?,?,'pending',?,?)",
+                           (user_id, "upi", cents, "AUTO-" + secrets.token_hex(6), now(), base + k))
+        return {"id": cur.lastrowid, "amount": cents / 100, "pay_inr": (base + k) / 100, "expires_in": 2 * 3600}
 
 
 def decide_deposit(conn, deposit_id, action, note=""):

@@ -354,6 +354,14 @@ def api_deposit(r):
     return out
 
 
+@route("POST", "/api/deposits/upi-intent")
+def api_upi_intent(r):
+    """Step 1 of the automatic UPI top-up: the user gets the exact rupee amount to pay (unique paise); the alert mail then credits the wallet by itself."""
+    if limited(("upiint", r.user["id"]), 10, 3600):
+        raise ApiError(429, "Too many requests. Please try again later")
+    return store.create_upi_intent(r.conn, r.user["id"], r.body.get("amount", 0))
+
+
 @route("GET", "/api/referral")
 def api_referral(r):
     n = r.conn.execute("SELECT COUNT(*) n FROM users WHERE referred_by=?", (r.user["id"],)).fetchone()["n"]
@@ -1133,6 +1141,8 @@ def adm_settings_set(r):
         for k, v in r.body.items():
             if k in allowed:
                 v = str(v).strip()
+                if k == "imap_pass":
+                    v = re.sub(r"\s+", "", v)   # Google shows app passwords as "abcd efgh ijkl mnop": the spaces are not part of it
                 if k in db.SECRET_SETTINGS and not v:
                     continue  # empty = keep the saved secret
                 if k in ("imap_host", "imap_user", "imap_pass", "binance_api_key", "binance_api_secret") and (len(v) > 300 or re.search(r"[\r\n\x00]", v)):

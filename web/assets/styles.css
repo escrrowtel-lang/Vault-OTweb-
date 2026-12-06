@@ -802,3 +802,7 @@ html.intro-pending body>*:not(.intro){visibility:hidden}
 
 .upiqr{display:block;width:190px;max-width:100%;border-radius:14px;background:#fff;padding:8px;margin-bottom:6px}
 .panelbtn{display:inline-flex;margin-bottom:16px;padding:12px 20px}
+
+.paybig{font-size:42px;font-weight:800;letter-spacing:-.03em;background:linear-gradient(135deg,#0ea5e9,#6366f1);-webkit-background-clip:text;background-clip:text;color:transparent;margin:6px 0}
+.payfb{margin-top:18px;padding:12px 14px;border-radius:14px;border:1px solid var(--line)}
+.payfb summary{cursor:pointer;font-weight:600}

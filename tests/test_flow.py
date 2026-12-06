@@ -307,6 +307,8 @@ class Http(unittest.TestCase):
         adm = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
         self.call("POST", "/api/auth/login", {"email": "qr-boss@example.com", "password": "password123"}, opener=adm)
         self.assertEqual(self.call("POST", "/api/admin/settings", {"upi_qr": "javascript:alert(1)"}, opener=adm)[0], 400)
+        self.call("POST", "/api/admin/settings", {"imap_pass": "abcd efgh ijkl mnop"}, opener=adm)
+        self.assertEqual(get_settings(conn)["imap_pass"], "abcdefghijklmnop")     # Google's spaces are removed
         self.assertEqual(self.call("POST", "/api/admin/settings", {"upi_qr": "/uploads/qr1.png", "methods_enabled": "upi"}, opener=adm)[0], 200)
         self.assertEqual(self.call("GET", "/api/settings")[1]["upi_qr"], "/uploads/qr1.png")
         autopay.record_incoming(conn, "upi", "123400009999", 12000, "INR")
@@ -679,7 +681,7 @@ class AutoPay(unittest.TestCase):
 
     def test_famapp_style_email(self):
         txt = "You received \u20b9160.0 in your FamX account Hey Raj, You have successfully received \u20b9160.0 from ANKIT Transaction ID: FMPIB7120177386 Updated Balance: \u20b9188.77"
-        self.assertIsNone(self.ap.parse_alert(txt))                           # no 12-digit UTR in it -> never guessed
+        self.assertEqual(self.ap.parse_alert(txt), (16000, "FMPIB7120177386"))   # no UTR: the transaction ID it prints is used
         self.assertEqual(self.ap.parse_alert(txt + " UPI Ref No: 412345678901"), (16000, "412345678901"))
 
     def test_sender_and_dkim(self):
@@ -744,6 +746,50 @@ class AutoPay(unittest.TestCase):
         self.assertIn("USDT 13.00", msg)
         self.assertNotIn("BNB", msg)
         self.assertTrue(get_settings(conn)["x_binance_balance"].startswith("USDT 13.00|"))
+
+    def test_upi_exact_amount_auto_credit(self):
+        uid = mk("exact1@example.com")
+        uid2 = mk("exact2@example.com")
+        d1 = store.create_upi_intent(conn, uid, "5.00")
+        d2 = store.create_upi_intent(conn, uid2, "5.00")
+        self.assertNotEqual(d1["pay_inr"], d2["pay_inr"])                      # every open request has its own paise
+        self.assertTrue(500.0 < d1["pay_inr"] < 501.0 and 500.0 < d2["pay_inr"] < 501.0)
+        mail = lambda amt, txn, date: ("From: no-reply@famapp.in\nSubject: You received \u20b9%s in your FamX account\nDate: %s\nAuthentication-Results: mx; dkim=pass\n\n"
+                                       "You have successfully received \u20b9%s from ANKIT Transaction ID: %s Updated Balance: \u20b91000" % (amt, date, amt, txn)).encode()
+        from email.utils import formatdate
+        now_s = formatdate(time.time())
+        old_s = formatdate(time.time() - 86400)
+        conn.execute("INSERT INTO settings(key,value) VALUES('upi_alert_senders','@famapp.in') ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+        conn.execute("INSERT INTO settings(key,value) VALUES('upi_auto','1') ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+        for k, v in (("imap_host", "h"), ("imap_user", "u"), ("imap_pass", "p")):
+            conn.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (k, v))
+        msgs = {b"1": mail("%.2f" % d2["pay_inr"], "FMPIB000000001", old_s),     # an OLD mail with the same amount must not credit
+                b"2": mail("%.2f" % d1["pay_inr"], "FMPIB000000002", now_s),     # the real payment of user 1
+                b"3": mail("500.99", "FMPIB000000003", now_s)}                   # some other amount: matches nobody
+
+        class FakeIMAP:
+            def login(self, u, p): pass
+            def select(self, b): return "OK", [b"3"]
+            def search(self, *a): return "OK", [b"1 2 3"]
+            def fetch(self, n, what): return "OK", [(b"x", msgs[n])]
+            def store(self, n, *a): pass
+            def logout(self): pass
+
+        self.assertEqual(self.ap.poll_mail(conn, lambda: FakeIMAP()), 1)
+        bal = lambda u: conn.execute("SELECT balance FROM users WHERE id=?", (u,)).fetchone()["balance"]
+        self.assertEqual((bal(uid), bal(uid2)), (500, 0))
+        self.assertEqual(conn.execute("SELECT status FROM deposits WHERE id=?", (d2["id"],)).fetchone()["status"], "pending")
+        self.assertEqual(self.ap.poll_mail(conn, lambda: FakeIMAP()), 0)        # mails are not processed twice
+        self.assertEqual(bal(uid), 500)
+        conn.execute("UPDATE deposits SET created_at=? WHERE id=?", (int(time.time()) - 3 * 3600, d2["id"]))
+        self.ap.expire_intents(conn)
+        self.assertEqual(conn.execute("SELECT status FROM deposits WHERE id=?", (d2["id"],)).fetchone()["status"], "rejected")
+        for _ in range(3):
+            store.create_upi_intent(conn, uid2, "1.00")
+        with self.assertRaises(ApiError):
+            store.create_upi_intent(conn, uid2, "1.00")                        # at most 3 open requests per user
+        store.create_deposit(conn, mk("exact3@example.com"), "upi", "2.00", "fmpib123456789")   # FamApp transaction ID is accepted (and upper-cased)
+        self.assertIsNotNone(conn.execute("SELECT 1 FROM deposits WHERE reference='FMPIB123456789'").fetchone())
 
     def test_binance_poll(self):
         uid = mk("ap4@example.com")

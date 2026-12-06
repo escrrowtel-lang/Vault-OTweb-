@@ -7,6 +7,10 @@ Dono jagah user ka bataya hua amount kabhi nahi maana jata: amount hamesha email
 Secrets admin panel (Settings) se, ya fallback ke taur par environment se (IMAP_*, BINANCE_API_*). Browser ko kabhi wapas nahi bheje jaate.
 """
 import email
+import datetime
+import email.header
+import email.policy
+import email.utils
 import hashlib
 import hmac
 import imaplib
@@ -30,6 +34,8 @@ UTR_LABEL_RE = re.compile(r"(?:utr|rrn|ref(?:erence)?(?:\s*(?:no|number|id))?|up
 TWELVE_RE = re.compile(r"(?<!\d)(\d{12})(?!\d)")
 CREDIT_RE = re.compile(r"credited|received|credit of|money in|deposited", re.I)
 DEBIT_RE = re.compile(r"debited|sent to|paid to|withdrawn", re.I)
+
+TXN_RE = re.compile(r"transaction\s*id\s*:?\s*([A-Za-z0-9_-]{8,40})", re.I)   # FamPay mails carry its own ID, not the 12-digit UTR
 
 STABLE = {"USDT", "USDC", "BUSD", "FDUSD"}  # 1:1 USD maane jaate hain
 
@@ -56,9 +62,15 @@ def parse_alert(text):
         utr = u.group(1)
     else:
         found = set(TWELVE_RE.findall(t))
-        if len(found) != 1:  # 0 ya ek se zyada: guess nahi karte
+        if len(found) > 1:  # more than one candidate: never guess
             return None
-        utr = found.pop()
+        if found:
+            utr = found.pop()
+        else:
+            tm = TXN_RE.search(t)  # no UTR in the mail (FamPay): use the transaction ID it prints
+            if not tm:
+                return None
+            utr = tm.group(1).upper()
     return paise, utr
 
 
@@ -80,6 +92,24 @@ def save_note(conn, key, value):
     """Small status values the admin panel shows (last UPI balance, Binance balance). Not editable settings."""
     with tx(conn):
         conn.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+
+
+def _subject(msg):
+    """Subjects with a rupee sign arrive as encoded words (=?UTF-8?...?=) or as Header objects; turn them into plain text."""
+    try:
+        return str(email.header.make_header(email.header.decode_header(str(msg.get("Subject", "")))))
+    except Exception:
+        return str(msg.get("Subject", ""))
+
+
+def _mail_ts(msg):
+    try:
+        dt = email.utils.parsedate_to_datetime(str(msg.get("Date")))
+        if dt.tzinfo is None:   # "-0000" means UTC; without this it would be read as the server's local time
+            dt = dt.replace(tzinfo=datetime.timezone.utc)
+        return int(dt.timestamp())
+    except Exception:
+        return int(time.time())
 
 
 def _text_of(msg):
@@ -156,6 +186,33 @@ def match_incoming(conn, source, ref):
     return True
 
 
+INTENT_WINDOW = 2 * 3600
+
+
+def expire_intents(conn):
+    """Unpaid 'pay this exact amount' requests are closed after 2 hours so they do not pile up in the admin list."""
+    if not conn.execute("SELECT 1 FROM deposits WHERE method='upi' AND pay_paise>0 AND status='pending' AND created_at<? LIMIT 1", (store.now() - INTENT_WINDOW,)).fetchone():
+        return
+    with tx(conn):
+        conn.execute("UPDATE deposits SET status='rejected', note='expired: no payment received', decided_at=? WHERE method='upi' AND pay_paise>0 AND status='pending' AND created_at<?",
+                     (store.now(), store.now() - INTENT_WINDOW))
+
+
+def match_by_amount(conn, paise, when, source_ref):
+    """A UPI alert with no usable reference: it belongs to the one open 'pay exactly this amount' request with that amount (every open request has its own amount)."""
+    d = conn.execute("SELECT * FROM deposits WHERE method='upi' AND status='pending' AND pay_paise=? AND created_at<=? AND created_at>?",
+                     (paise, when + 120, store.now() - INTENT_WINDOW)).fetchone()   # the mail must not be older than the request
+    if not d:
+        return False
+    try:
+        store.decide_deposit(conn, d["id"], "approve", "auto-verified (UPI exact amount)")
+    except ApiError:
+        return False
+    with tx(conn):
+        conn.execute("UPDATE incoming SET deposit_id=? WHERE source='upi' AND ref=? AND deposit_id IS NULL", (d["id"], source_ref))
+    return True
+
+
 def try_match_deposit(conn, method, ref):
     """Deposit submit hote hi try karo (email pehle aa chuki ho sakti hai)."""
     try:
@@ -188,17 +245,19 @@ def poll_mail(conn, client_factory=None):
             typ, parts = box.fetch(num, "(BODY.PEEK[])")
             if typ != "OK" or not parts or not isinstance(parts[0], tuple):
                 continue
-            msg = email.message_from_bytes(parts[0][1])
+            msg = email.message_from_bytes(parts[0][1], policy=email.policy.default)   # decodes encoded subjects (rupee sign) properly
             if sender_ok(msg, s.get("upi_alert_senders", ""), s.get("upi_require_dkim", "1") != "0"):
-                full = msg.get("Subject", "") + "\n" + _text_of(msg)
+                full = _subject(msg) + "\n" + _text_of(msg)
                 bal = parse_balance(full)
                 if bal is not None:
                     save_note(conn, "x_upi_balance", "%d|%d" % (bal, int(time.time())))   # the newest trusted alert wins
                 got = parse_alert(full)
                 if got:
                     paise, utr = got
-                    record_incoming(conn, "upi", utr, paise, "INR")
+                    new = record_incoming(conn, "upi", utr, paise, "INR")
                     if match_incoming(conn, "upi", utr):
+                        n += 1
+                    elif new and match_by_amount(conn, paise, _mail_ts(msg), utr):
                         n += 1
             box.store(num, "+FLAGS", "\\Seen")
     finally:
@@ -248,6 +307,13 @@ def poll_binance(conn, call=_binance_get):
 
 
 # ------------------------------------------------------------------ quick connection tests (used right after the admin saves credentials)
+def friendly_mail_error(e):
+    msg = str(e)
+    if "AUTHENTICATIONFAILED" in msg.upper() or "invalid credentials" in msg.lower():
+        return "Gmail refused the login: use a 16-letter App Password made for THIS Gmail account (not the normal password) and make sure IMAP is on in Gmail settings"
+    return msg[:140]
+
+
 def test_mail(conn):
     s = get_settings(conn)
     host, user, pw = cfg(s, "imap_host", "IMAP_HOST"), cfg(s, "imap_user", "IMAP_USER"), cfg(s, "imap_pass", "IMAP_PASS")
@@ -264,10 +330,7 @@ def test_mail(conn):
                 pass
         return True, "Email connected"
     except Exception as e:
-        msg = str(e)[:140]
-        if "AUTHENTICATIONFAILED" in msg.upper() or "invalid credentials" in msg.lower():
-            msg = "Login failed: use a Gmail App Password (not your normal password) and turn IMAP on"
-        return False, msg
+        return False, friendly_mail_error(e)
 
 
 def test_binance(conn, call=_binance_get):
@@ -310,8 +373,12 @@ def _loop():
                 try:
                     STATUS[name] = "ok (%d)" % fn(conn)
                 except Exception as e:
-                    STATUS[name] = "error: %s" % str(e)[:120]
+                    STATUS[name] = "error: %s" % (friendly_mail_error(e) if name == "mail" else str(e)[:120])
                     print("autopay %s: %s" % (name, e), file=sys.stderr, flush=True)
+            try:
+                expire_intents(conn)
+            except Exception as e:
+                print("autopay expire: %s" % e, file=sys.stderr, flush=True)
             STATUS["at"] = int(time.time())
         except Exception as e:
             print("autopay loop: %s" % e, file=sys.stderr, flush=True)

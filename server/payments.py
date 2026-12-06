@@ -12,6 +12,7 @@ from db import ApiError
 
 TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
 UTR_RE = re.compile(r"^\d{12}$")
+FAM_RE = re.compile(r"^FM[A-Z0-9]{8,30}$")   # FamApp shows its own transaction ID instead of a UTR
 TX_RE = re.compile(r"^0x[0-9a-fA-F]{64}$")
 BINANCE_REF_RE = re.compile(r"^[A-Za-z0-9_\-]{6,64}$")
 ADDR_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
@@ -30,8 +31,10 @@ def rpc_call(url, method, params):
 def validate_reference(method, ref):
     ref = (ref or "").strip()
     if method == "upi":
-        if not UTR_RE.match(ref):
-            raise ApiError(400, "UTR must be exactly 12 digits")
+        if FAM_RE.match(ref.upper()):
+            ref = ref.upper()
+        elif not UTR_RE.match(ref):
+            raise ApiError(400, "Enter the 12-digit UTR (FamApp users: the Transaction ID that starts with FM)")
     elif method == "binance_id":
         if not BINANCE_REF_RE.match(ref):
             raise ApiError(400, "Invalid Binance transaction/order ID")
