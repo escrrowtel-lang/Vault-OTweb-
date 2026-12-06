@@ -913,6 +913,17 @@ class AutoPay(unittest.TestCase):
         store.create_deposit(conn, uid, "binance_id", 5, "TXN555")
         self.assertEqual(autopay.poll_binance(conn, lambda *a: pay("TXN555", "O555", "4.00")), 0)
         self.assertEqual(bal(), 1000)
+        # wrong ID typed, but exactly one open request fits this payment: credited anyway
+        before = bal()
+        store.create_deposit(conn, uid, "binance_id", 7.77, "WRONGID123")
+        self.assertEqual(autopay.poll_binance(conn, lambda *a: pay("TXN777", "O777", "7.77")), 1)
+        self.assertEqual(bal(), before + 777)
+        # two open requests for the same amount: ambiguous, so nothing is guessed (admin decides)
+        uid2 = mk("bx2@example.com")
+        store.create_deposit(conn, uid, "binance_id", 8.88, "AAA111")
+        store.create_deposit(conn, uid2, "binance_id", 8.88, "BBB222")
+        self.assertEqual(autopay.poll_binance(conn, lambda *a: pay("TXN888X", "O888X", "8.88")), 0)
+        self.assertEqual(bal(), before + 777)
         # FamApp prints a 10-digit UTR; normal UPI apps 12 digits
         self.assertEqual(autopay.parse_alert("Rs. 100.00 credited to your account. UTR: 1234567890 on FamApp"), (10000, "1234567890"))
         self.assertEqual(payments.validate_reference("upi", "1234567890"), "1234567890")

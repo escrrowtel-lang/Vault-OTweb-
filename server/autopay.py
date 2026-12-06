@@ -285,6 +285,32 @@ def _binance_get(path, params, key, secret):
         return json.loads(r.read().decode())
 
 
+def _binance_by_amount(conn, cents, tid, ts):
+    """Safety net for Binance: no ID match, so credit only when the case is unambiguous: exactly ONE open request for exactly this amount
+    made within an hour of the payment, and exactly ONE unclaimed payment of this amount. Anything else stays for the admin."""
+    inc = conn.execute("SELECT id,deposit_id FROM incoming WHERE source='binance_id' AND ref=?", (tid,)).fetchone()
+    if not inc or inc["deposit_id"]:
+        return False
+    cands = conn.execute("SELECT id,created_at FROM deposits WHERE method='binance_id' AND status='pending' AND amount=? AND created_at BETWEEN ? AND ?",
+                         (cents, ts - 3600, ts + 3600)).fetchall()
+    if len(cands) != 1:
+        return False
+    rivals = conn.execute("SELECT COUNT(*) n FROM incoming WHERE source='binance_id' AND amount=? AND deposit_id IS NULL AND created_at>?",
+                          (cents, cands[0]["created_at"] - 6 * 3600)).fetchone()["n"]
+    if rivals != 1:
+        return False
+    try:
+        store.decide_deposit(conn, cands[0]["id"], "approve", "auto-verified (Binance, amount + time)")
+    except ApiError:
+        return False
+    with tx(conn):
+        conn.execute("UPDATE incoming SET deposit_id=? WHERE id=?", (cands[0]["id"], inc["id"]))
+    return True
+
+
+SEEN = {"binance": 0}
+
+
 def poll_binance(conn, call=_binance_get):
     s = get_settings(conn)
     key, secret = cfg(s, "binance_api_key", "BINANCE_API_KEY"), cfg(s, "binance_api_secret", "BINANCE_API_SECRET")
@@ -294,6 +320,7 @@ def poll_binance(conn, call=_binance_get):
     if str(out.get("code")) != "000000":
         raise RuntimeError("Binance error: %s" % out.get("message"))
     n = 0
+    SEEN["binance"] = len(out.get("data") or [])
     for t in out.get("data") or []:
         if t.get("orderType") not in ("C2C", "C2C_HOLDING", "PAY"):
             continue
@@ -310,6 +337,8 @@ def poll_binance(conn, call=_binance_get):
         record_incoming(conn, "binance_id", tid, cents, cur)
         if match_incoming(conn, "binance_id", tid, (oid,)):   # the payer may have typed either the Order ID or the Transaction ID
             n += 1
+        elif _binance_by_amount(conn, cents, tid, int(t.get("transactionTime") or 0) // 1000 or int(time.time())):
+            n += 1   # ID did not match (typed wrongly / Binance shows another number) but exactly one request fits this payment
     return n
 
 
@@ -378,7 +407,7 @@ def _loop():
             conn = conn or connect()
             for name, fn in (("mail", poll_mail), ("binance", poll_binance)):
                 try:
-                    STATUS[name] = "ok (%d)" % fn(conn)
+                    STATUS[name] = "ok (%d)" % fn(conn) + ((", Binance returned %d payments" % SEEN["binance"]) if name == "binance" else "")
                 except Exception as e:
                     STATUS[name] = "error: %s" % (friendly_mail_error(e) if name == "mail" else str(e)[:120])
                     print("autopay %s: %s" % (name, e), file=sys.stderr, flush=True)
