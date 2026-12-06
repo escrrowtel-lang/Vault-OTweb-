@@ -1248,8 +1248,6 @@ def adm_aivideo_test(r):
 
 @route("POST", "/api/admin/aivideo/generate", "admin")
 def adm_aivideo_generate(r):
-    if limited(("aivgen", r.user["id"]), 12, 3600):
-        raise ApiError(429, "Too many videos this hour. Try again later")
     vid = aivideo.create(r.conn, r.user["id"], r.body)
     return {"ok": True, "id": vid}
 
