@@ -229,6 +229,27 @@ CREATE TABLE IF NOT EXISTS payouts(
   paid_at INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS payouts_owner ON payouts(owner_id, id);
+CREATE TABLE IF NOT EXISTS ai_videos(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  prompt TEXT NOT NULL DEFAULT '',
+  full_prompt TEXT NOT NULL DEFAULT '',
+  site_url TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  mode TEXT NOT NULL DEFAULT 'text',
+  seconds TEXT NOT NULL DEFAULT '5',
+  size TEXT NOT NULL DEFAULT '720P',
+  aspect_ratio TEXT NOT NULL DEFAULT '9:16',
+  status TEXT NOT NULL DEFAULT 'queued',
+  progress INTEGER NOT NULL DEFAULT 0,
+  remote_id TEXT NOT NULL DEFAULT '',
+  url TEXT NOT NULL DEFAULT '',
+  local_file TEXT NOT NULL DEFAULT '',
+  error TEXT NOT NULL DEFAULT '',
+  polled_at INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  completed_at INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS audit(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   admin_id INTEGER,
@@ -261,6 +282,8 @@ DEFAULT_SETTINGS = {
     "support_instagram": "",
     "support_whatsapp": "",
     "site_url": "",
+    "aivideo_enabled": "0",
+    "agnes_api_key": "",
     "upi_auto": "0",
     "imap_host": "imap.gmail.com",
     "imap_user": "",
@@ -424,7 +447,7 @@ def _seed_settings(c):
         c.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO NOTHING", (k, v))
 
 
-SECRET_SETTINGS = ("imap_pass", "binance_api_key", "binance_api_secret")
+SECRET_SETTINGS = ("imap_pass", "binance_api_key", "binance_api_secret", "agnes_api_key")
 
 
 def get_settings(conn):

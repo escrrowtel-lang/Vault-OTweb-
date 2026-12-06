@@ -2,7 +2,7 @@
 (function () {
   var C = window.Core, $ = C.$, esc = C.esc, money = C.usd;  // admin always works in USD
   var root = $("#adm");
-  var TABS = [["dash", "Dashboard"], ["deposits", "Deposits"], ["orders", "Orders"], ["catalog", "Catalog & inventory"], ["users", "Users"], ["coupons", "Coupons"], ["resellers", "Resellers"], ["suppliers", "Supplier API"], ["audit", "Activity"], ["settings", "Settings"]];
+  var TABS = [["dash", "Dashboard"], ["deposits", "Deposits"], ["orders", "Orders"], ["catalog", "Catalog & inventory"], ["users", "Users"], ["coupons", "Coupons"], ["resellers", "Resellers"], ["suppliers", "Supplier API"], ["aivideo", "🎬 AI Video"], ["audit", "Activity"], ["settings", "Settings"]];
   var dt = function (ts) { return ts ? new Date(ts * 1000).toLocaleString() : ""; };
   var ok = function (m) { C.toast(m || "Saved"); };
   var P = function (path, body) { return C.api("POST", path, body); };
@@ -412,6 +412,95 @@
   }
 
   /* ---------- activity log ---------- */
+  /* ---------- AI video generator (Agnes AI). The API key stays on the server: this page only sees "saved ••••1234". ---------- */
+  views.aivideo = function (el) {
+    var G = "/api/admin/aivideo", timers = [];
+    var stop = function () { timers.forEach(clearInterval); timers = []; };
+    return C.api("GET", G).then(function (d) {
+      var sel = function (id, rows, cur) { return '<select id="' + id + '">' + rows.map(function (r) { return '<option value="' + esc(r[0]) + '"' + (r[0] === cur ? " selected" : "") + ">" + esc(r[1]) + "</option>"; }).join("") + "</select>"; };
+      var st = d.status, badge = st ? '<span class="badge ' + (st.ok ? "b-in" : "b-out") + '">' + (st.ok ? "Connected" : "Not connected") + "</span> <span class=\"muted small\">" + esc(st.message) + " · " + dt(st.at) + "</span>" : '<span class="badge b-low">Not tested yet</span>';
+      el.innerHTML = '<div class="aiv-hero"><div><h3>🎬 AI Video Generator</h3><p>Promotional videos for Vault OTT with your real logo, app pictures and prices. Provider: <b>' + esc(d.provider) + "</b></p></div>" +
+        '<label class="aiv-sw"><input type="checkbox" id="av_on"' + (d.enabled ? " checked" : "") + '><span>' + (d.enabled ? "Enabled" : "Disabled") + "</span></label></div>" +
+        '<div class="card aiv-card"><h4>API connection</h4><div class="aiv-row"><label class="fld"><span>Agnes AI API key</span><input type="password" id="av_key" autocomplete="off" placeholder="' + esc(d.key_hint ? d.key_hint + " (type to replace)" : "Paste your API key") + '"></label>' +
+        '<button class="btn btn-primary" id="av_save">Save API key</button><button class="btn btn-ghost" id="av_test">Test API connection</button></div>' +
+        '<div class="aiv-stat" id="av_stat">' + badge + (d.key_from_env ? ' <span class="muted small">(key comes from the server environment)</span>' : "") + '</div>' +
+        '<p class="muted small">The key is stored on the server only and is never sent back to this page. The test sends a deliberately invalid request that Agnes rejects before any billing: a wrong key answers 401/403, a valid key answers 400.</p></div>' +
+        '<div class="card aiv-card" id="av_form"' + (d.enabled ? "" : ' style="opacity:.55;pointer-events:none"') + '><h4>Create a video</h4>' +
+        '<label class="fld"><span>Video prompt (what should the video show?)</span><textarea id="av_prompt" rows="4" maxlength="1500" placeholder="e.g. Fast-paced reel: Netflix, Prime and Spotify tiles fly in, price drops to $2, big text: Premium subscriptions at lowest price"></textarea></label>' +
+        '<div class="aiv-grid"><label class="fld"><span>Website URL</span><input id="av_site" value="' + esc(d.site_url) + '"></label>' +
+        '<label class="fld"><span>Model / quality</span>' + sel("av_model", d.models.map(function (m) { return [m.id, m.label]; }), "agnes-video-2.5-flash") + "</label>" +
+        '<label class="fld"><span>Resolution</span><select id="av_size"></select></label>' +
+        '<label class="fld"><span>Aspect ratio</span>' + sel("av_aspect", d.aspects.map(function (a) { return [a.id, a.label]; }), "9:16") + "</label>" +
+        '<label class="fld"><span>Duration</span>' + sel("av_secs", d.seconds.map(function (s) { return [s, s + " seconds"]; }), "8") + "</label></div>" +
+        '<div class="fld"><span>Featured apps (their real logos and lowest plan price go into the video)</span><div class="aiv-apps" id="av_apps">' + (d.apps.length ? d.apps.map(function (a) {
+          return '<label class="aiv-app"><input type="checkbox" value="' + a.id + '"><img src="' + esc(a.image) + '" alt=""><span>' + esc(a.name) + "</span></label>";
+        }).join("") : '<span class="muted small">No app pictures yet. Add apps in Catalog &amp; inventory.</span>') + '</div><small class="muted" id="av_cap"></small></div>' +
+        '<label class="aiv-chk"><input type="checkbox" id="av_hero"> Also use the website hero picture as a backdrop</label>' +
+        '<div class="aiv-actions"><button class="btn btn-primary" id="av_go">🎬 Generate video</button><small class="muted">The Vault logo is always included. Brand look: dark navy, black, electric blue and silver. 4:5 is not offered because the Agnes API does not support it (3:4 is the closest).</small></div></div>' +
+        '<h4 style="margin:26px 0 10px">Generated videos</h4><div id="av_list"></div>';
+
+      var model = $("#av_model", el), size = $("#av_size", el), cap = $("#av_cap", el);
+      var M = function () { return d.models.filter(function (m) { return m.id === model.value; })[0]; };
+      var onModel = function () {
+        size.innerHTML = M().sizes.map(function (s) { return "<option>" + s + "</option>"; }).join("");
+        cap.textContent = "Up to " + (M().max_images - 1) + " apps with this model (one picture slot is the logo).";
+      };
+      model.onchange = onModel; onModel();
+      $("#av_apps", el).onchange = function (e) {
+        var on = [].slice.call(document.querySelectorAll("#av_apps input:checked"));
+        var lim = M().max_images - 1 - ($("#av_hero", el).checked ? 1 : 0);
+        if (on.length > lim) { e.target.checked = false; C.toast("Maximum " + lim + " apps for this model", true); }
+      };
+
+      $("#av_on", el).onchange = function () {
+        var on = this.checked;
+        P(G + "/enable", { enabled: on }).then(function () { ok(on ? "AI Video Generator enabled" : "AI Video Generator disabled"); reload(); }).catch(function (e) { C.toast(e.message, true); });
+      };
+      var shown = function (r) { $("#av_stat", el).innerHTML = '<span class="badge ' + (r.ok ? "b-in" : "b-out") + '">' + (r.ok ? "Connected" : "Not connected") + '</span> <span class="muted small">' + esc(r.message) + "</span>"; };
+      $("#av_save", el).onclick = function () {
+        var v = $("#av_key", el).value.trim();
+        if (!v) { C.toast("Paste the API key first", true); return; }
+        C.busy(this, function () { return P(G + "/key", { api_key: v }).then(function (r) { $("#av_key", el).value = ""; shown(r.test); ok("API key saved"); }); });
+      };
+      $("#av_test", el).onclick = function () { C.busy(this, function () { return P(G + "/test", {}).then(shown); }); };
+
+      var fmt = function (v) {
+        var pr = { queued: "Queued", in_progress: "Generating", completed: "Ready", failed: "Failed" }[v.status] || v.status;
+        var media = v.ready ? '<video controls playsinline preload="metadata" src="' + (v.has_file ? G + "/file?id=" + v.id : esc(v.url)) + '"></video>' :
+          v.status === "failed" ? '<div class="aiv-fail">' + esc(v.error || "Generation failed") + "</div>" :
+          '<div class="aiv-prog"><div class="aiv-bar"><i style="width:' + Math.max(4, v.progress) + '%"></i></div><b>' + v.progress + "%</b><small>" + pr + "… this takes a few minutes. You can leave this page open.</small></div>";
+        return '<div class="card aiv-item" data-id="' + v.id + '" data-st="' + v.status + '"><div class="aiv-media ar-' + v.aspect_ratio.replace(":", "x") + '">' + media + '</div><div class="aiv-meta"><span class="badge ' + (v.status === "completed" ? "b-in" : v.status === "failed" ? "b-out" : "b-low") + '">' + pr + "</span>" +
+          '<p class="aiv-p">' + esc(v.prompt) + '</p><small class="muted">' + esc(v.model) + " · " + v.seconds + "s · " + esc(v.size) + " · " + esc(v.aspect_ratio) + " · " + dt(v.created_at) + "</small>" +
+          '<div class="aiv-btns">' + (v.ready ? '<a class="btn btn-primary btn-sm" href="' + (v.has_file ? G + "/file?id=" + v.id + "&dl=1" : esc(v.url)) + '"' + (v.has_file ? "" : ' target="_blank" rel="noopener"') + (v.has_file ? " download" : "") + ">⬇ Download</a>" : "") + '<button class="btn btn-ghost btn-sm" data-del="' + v.id + '">Delete</button></div></div></div>';
+      };
+      var draw = function (list) {
+        $("#av_list", el).innerHTML = list.length ? '<div class="aiv-list">' + list.map(fmt).join("") + "</div>" : '<div class="empty">No videos yet. Write a prompt above and press Generate.</div>';
+        stop();
+        list.filter(function (v) { return v.status === "queued" || v.status === "in_progress"; }).forEach(function (v) {
+          timers.push(setInterval(function () {
+            if (!document.body.contains(el)) { stop(); return; }
+            C.api("GET", G + "/status?id=" + v.id).then(function (n) {
+              if (n.status !== v.status || n.progress !== v.progress) {
+                var cur = d.videos.map(function (x) { return x.id === n.id ? n : x; }); d.videos = cur; draw(cur);
+              }
+            }).catch(function () {});
+          }, 4000));
+        });
+      };
+      draw(d.videos);
+      $("#av_list", el).onclick = function (e) {
+        var b = e.target.closest("[data-del]"); if (!b) return;
+        if (!confirm("Delete this video? This cannot be undone.")) return;
+        C.busy(b, function () { return P(G + "/delete", { id: parseInt(b.dataset.del, 10) }).then(function () { d.videos = d.videos.filter(function (x) { return x.id !== parseInt(b.dataset.del, 10); }); draw(d.videos); ok("Video deleted"); }); });
+      };
+      $("#av_go", el).onclick = function () {
+        var apps = [].slice.call(document.querySelectorAll("#av_apps input:checked")).map(function (i) { return parseInt(i.value, 10); });
+        var body = { prompt: $("#av_prompt", el).value, site_url: $("#av_site", el).value.trim(), model: model.value, size: size.value, aspect_ratio: $("#av_aspect", el).value, seconds: $("#av_secs", el).value, app_ids: apps, use_hero: $("#av_hero", el).checked };
+        C.busy(this, function () { return P(G + "/generate", body).then(function () { ok("Video generation started"); return C.api("GET", G).then(function (n) { d.videos = n.videos; draw(d.videos); }); }); });
+      };
+    });
+  };
+
   views.audit = function (el) {
     return C.api("GET", "/api/admin/audit").then(function (d) {
       el.innerHTML = d.audit.length ? '<div class="tbl card"><table><tr><th>Time</th><th>Admin</th><th>Action</th><th>Detail</th></tr>' + d.audit.map(function (a) {

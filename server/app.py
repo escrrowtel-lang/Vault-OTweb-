@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import db
 import mailer
 import autopay
+import aivideo
 import suppliers
 import fulfil
 import store
@@ -1197,6 +1198,84 @@ def adm_settings_set(r):
     return out
 
 
+# ---------------------------------------------------------------- AI video generator (admin only, key stays on the server)
+def _aiv_state(conn):
+    st = get_settings(conn)
+    k = aivideo.api_key(st)
+    rows = conn.execute("SELECT * FROM ai_videos ORDER BY id DESC LIMIT 40").fetchall()
+    return {"enabled": st.get("aivideo_enabled") == "1", "provider": "Agnes AI",
+            "key_hint": ("saved \u2022\u2022\u2022\u2022" + k[-4:]) if len(k) >= 8 else ("saved" if k else ""),
+            "key_from_env": bool(k) and not (st.get("agnes_api_key") or "").strip(),
+            "status": aivideo.status_note(st), "site_url": (st.get("site_url") or "").rstrip("/") + "/" if st.get("site_url") else aivideo.DEFAULT_SITE,
+            "models": [{"id": m, "label": v["label"], "sizes": v["sizes"], "max_images": v["max_images"]} for m, v in aivideo.MODELS.items()],
+            "aspects": [{"id": a, "label": l} for a, l in aivideo.ASPECTS], "seconds": aivideo.SECONDS,
+            "apps": aivideo.brand_assets(conn), "videos": [aivideo.public(x) for x in rows]}
+
+
+@route("GET", "/api/admin/aivideo", "admin")
+def adm_aivideo(r):
+    return _aiv_state(r.conn)
+
+
+@route("POST", "/api/admin/aivideo/enable", "admin")
+def adm_aivideo_enable(r):
+    on = "1" if r.body.get("enabled") else "0"
+    with tx(r.conn):
+        r.conn.execute("INSERT INTO settings(key,value) VALUES('aivideo_enabled',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (on,))
+        store.audit(r.conn, r.user["id"], "aivideo_enable", on)
+    return {"ok": True, "enabled": on == "1"}
+
+
+@route("POST", "/api/admin/aivideo/key", "admin")
+def adm_aivideo_key(r):
+    key = str(r.need("api_key")[0]).strip()
+    if not re.fullmatch(r"[\x21-\x7e]{8,300}", key):
+        raise ApiError(400, "That does not look like an API key (no spaces, 8+ characters)")
+    with tx(r.conn):
+        r.conn.execute("INSERT INTO settings(key,value) VALUES('agnes_api_key',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key,))
+        store.audit(r.conn, r.user["id"], "aivideo_key", "key updated")   # the key itself is never written to the log
+    ok, msg = aivideo.test_connection(r.conn)
+    return {"ok": True, "test": {"ok": ok, "message": msg}}
+
+
+@route("POST", "/api/admin/aivideo/test", "admin")
+def adm_aivideo_test(r):
+    if limited(("aivtest", r.user["id"]), 10, 600):
+        raise ApiError(429, "Too many tests. Try again in a few minutes")
+    ok, msg = aivideo.test_connection(r.conn)
+    return {"ok": ok, "message": msg}
+
+
+@route("POST", "/api/admin/aivideo/generate", "admin")
+def adm_aivideo_generate(r):
+    if limited(("aivgen", r.user["id"]), 12, 3600):
+        raise ApiError(429, "Too many videos this hour. Try again later")
+    vid = aivideo.create(r.conn, r.user["id"], r.body)
+    return {"ok": True, "id": vid}
+
+
+@route("GET", "/api/admin/aivideo/status", "admin")
+def adm_aivideo_status(r):
+    try:
+        vid = int(r.params.get("id", 0))
+    except ValueError:
+        raise ApiError(400, "Bad id")
+    row = r.conn.execute("SELECT * FROM ai_videos WHERE id=?", (vid,)).fetchone()
+    if not row:
+        raise ApiError(404, "Video not found")
+    return aivideo.public(aivideo.refresh(r.conn, row))
+
+
+@route("POST", "/api/admin/aivideo/delete", "admin")
+def adm_aivideo_delete(r):
+    try:
+        vid = int(r.need("id")[0])
+    except (TypeError, ValueError):
+        raise ApiError(400, "Bad id")
+    aivideo.delete(r.conn, r.user["id"], vid)
+    return {"ok": True}
+
+
 @route("POST", "/api/admin/upload", "staff")
 def adm_upload(r):
     (data,) = r.need("data")
@@ -1278,6 +1357,8 @@ class Handler(BaseHTTPRequestHandler):
     def handle_any(self, method):
         u = urlparse(self.path)
         path = u.path
+        if method == "GET" and path == "/api/admin/aivideo/file":
+            return self.serve_video({k: v[0] for k, v in parse_qs(u.query).items()})
         if path.startswith("/api/"):
             return self.handle_api(method, path, {k: v[0] for k, v in parse_qs(u.query).items()})
         if method == "GET" and path.startswith("/uploads/"):
@@ -1392,6 +1473,66 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Security-Policy", CSP)
         self.end_headers()
         self.wfile.write(data)
+
+    def serve_video(self, params):
+        """Admin-only video file (preview with seeking, or download). Not in /uploads: that folder is public."""
+        conn = None
+        try:
+            conn = connect()
+            user = store.user_by_token(conn, self.cookie_token())
+            if not user or not user["is_admin"]:
+                return self.send_json(403, {"error": "Administrator access required"})
+            try:
+                vid = int(params.get("id", 0))
+            except ValueError:
+                return self.send_json(400, {"error": "Bad id"})
+            row = conn.execute("SELECT local_file FROM ai_videos WHERE id=?", (vid,)).fetchone()
+            full = os.path.join(aivideo.VIDEO_DIR, os.path.basename(row["local_file"])) if row and row["local_file"] else ""
+            if not full or not os.path.isfile(full):
+                return self.send_json(404, {"error": "Video file not available"})
+        finally:
+            if conn:
+                conn.close()
+        size = os.path.getsize(full)
+        start, end, status = 0, size - 1, 200
+        m = re.match(r"bytes=(\d*)-(\d*)$", self.headers.get("Range") or "")
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
+                start = int(m.group(1))
+                end = int(m.group(2)) if m.group(2) else size - 1
+            else:
+                start = max(0, size - int(m.group(2)))
+            end = min(end, size - 1)
+            if start > end or start >= size:
+                self.send_response(416)
+                self.send_header("Content-Range", "bytes */%d" % size)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            status = 206
+        self.send_response(status)
+        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        if status == 206:
+            self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, size))
+        if params.get("dl"):
+            self.send_header("Content-Disposition", 'attachment; filename="vault-ott-video-%d.mp4"' % vid)
+        self.send_header("Cache-Control", "private, no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        try:
+            with open(full, "rb") as f:
+                f.seek(start)
+                left = end - start + 1
+                while left > 0:
+                    chunk = f.read(min(262144, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
 
     def do_GET(self):
         self.handle_any("GET")

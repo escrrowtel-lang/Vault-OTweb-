@@ -210,6 +210,94 @@ class Http(unittest.TestCase):
         self.assertEqual(self.call("POST", "/api/admin/app/delete", {"id": aid}, opener=sup)[0], 403)
         self.assertTrue(self.call("GET", "/api/me", opener=sup)[1]["user"]["is_support"])
 
+    def test_ai_video_generator(self):
+        import aivideo
+        store.create_user(conn, "aivboss@example.com", "password123", is_admin=1)
+        mk("aivuser@example.com")
+        adm = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+        usr = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+        app._hits.clear()
+        self.call("POST", "/api/auth/login", {"email": "aivboss@example.com", "password": "password123"}, opener=adm)
+        self.call("POST", "/api/auth/login", {"email": "aivuser@example.com", "password": "password123"}, opener=usr)
+        for m, path in (("GET", "/api/admin/aivideo"), ("POST", "/api/admin/aivideo/generate"), ("POST", "/api/admin/aivideo/key"), ("GET", "/api/admin/aivideo/file?id=1")):
+            self.assertEqual(self.call(m, path, {} if m == "POST" else None, opener=usr)[0], 403, path)   # normal users can do nothing here
+        self.assertIn(self.call("GET", "/api/admin/aivideo", opener=self.op)[0], (401, 403))             # nor can visitors
+        aid = conn.execute("INSERT INTO apps(name,image,active) VALUES('Netflix','/uploads/nf.png',1)").lastrowid
+        cid = conn.execute("INSERT INTO categories(name) VALUES('AIV')").lastrowid
+        pid = conn.execute("INSERT INTO products(category_id,name,mode,app_id) VALUES(?,?,?,?)", (cid, "NF AIV", "manual", aid)).lastrowid
+        conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock) VALUES(?,?,?,1,3,5)", (pid, "1 month", 250))
+        calls = []
+        state = {"poll": 0}
+
+        def fake(key, method, path, body=None, timeout=30):
+            calls.append((key, method, path, body))
+            if method == "POST":
+                if body.get("size") == "INVALID":
+                    return (400, {"error": {"message": "size must be 720P"}}) if key == "K" * 12 else (401, {"error": {"message": "bad key"}})
+                return 200, {"video_id": "video_abc", "status": "queued"}
+            state["poll"] += 1
+            if state["poll"] == 1:
+                return 200, {"status": "in_progress", "progress": 40}
+            return 200, {"status": "completed", "progress": 100, "url": "https://example.com/v.mp4"}
+        orig, orig_cache = aivideo._call, aivideo._cache
+        aivideo._call, aivideo._cache = fake, lambda *a: None
+        self.addCleanup(lambda: (setattr(aivideo, "_call", orig), setattr(aivideo, "_cache", orig_cache)))
+        G = "/api/admin/aivideo"
+        st, d = self.call("GET", G, opener=adm)
+        self.assertEqual((st, d["enabled"], d["key_hint"]), (200, False, ""))
+        self.assertEqual(self.call("POST", G + "/generate", {"prompt": "promo video"}, opener=adm)[0], 400)   # off + no key
+        self.assertEqual(self.call("POST", G + "/key", {"api_key": "short"}, opener=adm)[0], 400)
+        st, d = self.call("POST", G + "/key", {"api_key": "K" * 12}, opener=adm)
+        self.assertTrue(d["test"]["ok"])
+        raw = json.dumps([self.call("GET", G, opener=adm)[1], self.call("GET", "/api/admin/settings", opener=adm)[1]])
+        self.assertNotIn("K" * 12, raw)                                                                       # the key never comes back to the browser
+        self.call("POST", G + "/key", {"api_key": "W" * 12}, opener=adm)
+        self.assertFalse(aivideo.test_connection(conn)[0])                                                    # wrong key -> clearly not connected
+        self.call("POST", G + "/key", {"api_key": "K" * 12}, opener=adm)
+        self.call("POST", G + "/enable", {"enabled": True}, opener=adm)
+        bad = lambda **kw: self.call("POST", G + "/generate", dict({"prompt": "Reel for Vault OTT"}, **kw), opener=adm)[0]
+        self.assertEqual(bad(aspect_ratio="4:5"), 400)                                                        # 4:5 does not exist in the API
+        self.assertEqual(bad(seconds="20"), 400)
+        self.assertEqual(bad(model="agnes-video-2.5-flash", size="1080P"), 400)                               # flash = 720P only
+        self.assertEqual(bad(site_url="javascript:alert(1)"), 400)
+        calls.clear()
+        st, d = self.call("POST", G + "/generate", {"prompt": "Reel for Vault OTT", "app_ids": [aid], "use_hero": True, "seconds": "6", "aspect_ratio": "9:16",
+                                                    "site_url": "https://vaultott.isroot.in/"}, opener=adm)
+        self.assertEqual(st, 200)
+        key, method, path, body = calls[0]
+        self.assertEqual((key, method, path), ("K" * 12, "POST", "/v1/videos"))
+        self.assertEqual((body["model"], body["mode"], body["seconds"], body["size"], body["aspect_ratio"], body["n"]), ("agnes-video-2.5-flash", "reference", "6", "720P", "9:16", 1))
+        self.assertEqual(body["images"], ["https://vaultott.isroot.in/assets/logo.png", "https://vaultott.isroot.in/uploads/nf.png", "https://vaultott.isroot.in/assets/hero.jpg"])
+        self.assertIn("$2.50", body["prompt"])                                                                # real price from the catalog
+        self.assertIn("vaultott.isroot.in", body["prompt"])
+        self.assertNotIn("K" * 12, body["prompt"])
+        vid = d["id"]
+        st, v = self.call("GET", G + "/status?id=%d" % vid, opener=adm)
+        self.assertEqual((v["status"], v["progress"], v["ready"]), ("in_progress", 40, False))
+        conn.execute("UPDATE ai_videos SET polled_at=0 WHERE id=?", (vid,))
+        st, v = self.call("GET", G + "/status?id=%d" % vid, opener=adm)
+        self.assertEqual((v["status"], v["ready"], v["url"]), ("completed", True, "https://example.com/v.mp4"))
+        self.assertEqual(calls[1][2], "/agnesapi?video_id=video_abc&model_name=agnes-video-2.5-flash")
+        # a finished video is served (with seeking) from our own copy, admin only
+        os.makedirs(aivideo.VIDEO_DIR, exist_ok=True)
+        with open(os.path.join(aivideo.VIDEO_DIR, "v%d.mp4" % vid), "wb") as fh:
+            fh.write(b"0123456789")
+        conn.execute("UPDATE ai_videos SET local_file=? WHERE id=?", ("v%d.mp4" % vid, vid))
+        req = urllib.request.Request(self.base + G + "/file?id=%d" % vid, headers={"Range": "bytes=2-5"})
+        with adm.open(req) as r:
+            self.assertEqual((r.status, r.read()), (206, b"2345"))
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            usr.open(self.base + G + "/file?id=%d" % vid)
+        self.assertEqual(cm.exception.code, 403)
+        # a failed generation shows its error
+        d2 = self.call("POST", G + "/generate", {"prompt": "another promo"}, opener=adm)[1]
+        aivideo._call = lambda *a, **k: (200, {"status": "failed", "error": {"message": "content rejected"}})
+        st, v = self.call("GET", G + "/status?id=%d" % d2["id"], opener=adm)
+        self.assertEqual((v["status"], v["error"]), ("failed", "content rejected"))
+        self.assertEqual(self.call("POST", G + "/delete", {"id": vid}, opener=adm)[0], 200)
+        self.assertFalse(os.path.exists(os.path.join(aivideo.VIDEO_DIR, "v%d.mp4" % vid)))
+        self.assertEqual(self.call("GET", G + "/status?id=%d" % vid, opener=adm)[0], 404)
+
     def test_reseller_earnings_and_payouts(self):
         store.create_user(conn, "own@example.com", "password123", is_admin=1)
         rid = mk("reseller@example.com")
