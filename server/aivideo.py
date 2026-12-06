@@ -80,6 +80,8 @@ def _fail_text(code, out):
         return "The API key was rejected (HTTP %d). Check the key, or that it has access to the video models." % code
     if code == 402:
         return "Agnes AI says there is not enough balance / quota (HTTP 402)."
+    if code == 503:
+        return "Agnes AI's video queue is full right now (HTTP 503). This is on their side: wait a few minutes and press Generate again."
     if code == 429:
         return "Agnes AI rate limit reached (HTTP 429). Wait a minute and try again."
     return "Agnes AI error HTTP %d%s" % (code, (": " + m) if m else "")
