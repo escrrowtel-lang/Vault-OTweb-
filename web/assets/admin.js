@@ -342,7 +342,7 @@
     return C.api("GET", "/api/admin/suppliers").then(function (d) {
       var F = function (editing) {
         return [{ k: "name", label: "Supplier name" },
-          { k: "kind", label: "API type", type: "select", options: [["prodseller", "ProdSeller (full order forwarding)"], ["buyer", "Buyer API (canboso: key + product_id purchase)"], ["generic", "Other (catalog import only)"]], def: "prodseller" },
+          { k: "kind", label: "API type", type: "select", options: [["prodseller", "ProdSeller (full order forwarding)"], ["buyer", "Shopper Stop 2.0 (new project: Buyer API, canboso: key + product_id purchase)"], ["generic", "Other (catalog import only)"]], def: "prodseller" },
           { k: "base_url", label: "API base URL", help: "ProdSeller: https://prodseller.com/v1 (do not add /balance here). Buyer API: https://canboso.com (no path)" },
           { k: "rate", label: "Supplier currency units per 1 USD (needed for Buyer API, e.g. 26000 for VND)", type: "number", step: "any", help: "Prices from the supplier are divided by this to get USD. Leave empty if the supplier already prices in USD." },
           { k: "auth_mode", label: "Authentication", type: "select", options: [["header", "API key in a header"], ["bearer", "Authorization: Bearer key"]] },

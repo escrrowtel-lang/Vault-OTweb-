@@ -128,9 +128,13 @@ def _buyer_cost(sup, j):
 def _forward_buyer(conn, so, sup, o):
     """Buyer API: POST /api/v2/telegram-buyer/purchase with the key in the body and a stable Idempotency-Key."""
     _set(conn, so["id"], attempts=so["attempts"] + 1)
+    body = {"product_id": so["product_ext"], "quantity": o["qty"]}
+    emails = [e for e in (so["emails"] or "").split(",") if e]
+    if len(emails) == 1:
+        body["customerEmail"] = emails[0]   # the buyer's email, for products whose purchaseRequirements say customerEmail
     try:
         status, _, text = suppliers.request(sup, "/api/v2/telegram-buyer/purchase", timeout=25, method="POST",
-                                            body={"product_id": so["product_ext"], "quantity": o["qty"]},
+                                            body=body,
                                             extra={"Idempotency-Key": "vaultstore-order-%d" % so["order_id"]})
     except ApiError as e:
         if so["attempts"] + 1 >= MAX_ATTEMPTS:

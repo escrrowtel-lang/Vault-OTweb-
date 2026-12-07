@@ -259,10 +259,11 @@ def describe(j, limit=700):
 
 
 def _buyer_unsupported(it):
-    """Slot / account-upgrade products need extra customer input (months, accounts) that the store checkout does not collect, so they are skipped."""
+    """Slot / account-upgrade products need extra customer input (months, accounts) that the store checkout does not collect, so they are skipped. A plain customer-email requirement is supported."""
     req = it.get("purchaseRequirements") if isinstance(it.get("purchaseRequirements"), dict) else {}
     ptype = str(it.get("productType") or "").lower()
-    return bool(ptype.startswith("slot") or ptype == "upgrade_account" or req.get("customerEmail") or req.get("customerAccounts") or req.get("slotMonths"))
+    # customerEmail alone is supported (the shop asks the buyer for the email and sends it with the purchase); slots / months / accounts are not
+    return bool(ptype.startswith("slot") or ptype == "upgrade_account" or req.get("customerAccounts") or req.get("slotMonths"))
 
 
 def normalize(j, cents_unit=False, rate=None, buyer=False):
@@ -301,7 +302,7 @@ def normalize(j, cents_unit=False, rate=None, buyer=False):
             img = _get(img, ["url", "src"])
         items.append({"ext": str(ext)[:120], "name": str(name).strip()[:120], "category": str(c or cat or "General")[:60],
                       "description": str(_get(it, ["description", "desc", "details", "about"]) or "")[:2000],
-                      "cost": price, "needs_email": bool(_get(it, ["requiresEmailActivation", "requires_email_activation", "requiresEmail"])), "stock": stock, "stock_note": note, "image": img if isinstance(img, str) else ""})
+                      "cost": price, "needs_email": bool(_get(it, ["requiresEmailActivation", "requires_email_activation", "requiresEmail"])) or bool(buyer and isinstance(it.get("purchaseRequirements"), dict) and it["purchaseRequirements"].get("customerEmail")), "stock": stock, "stock_note": note, "image": img if isinstance(img, str) else ""})
     return items
 
 

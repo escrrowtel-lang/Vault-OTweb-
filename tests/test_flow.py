@@ -1194,7 +1194,9 @@ class SupplierBuyerApi(unittest.TestCase):
         {"id": "bp2", "name": "ChatGPT Business Slot", "productType": "slot", "price": 50000, "availability": {"available": 9},
          "purchaseRequirements": {"customerEmail": True, "slotMonths": True}},
         {"id": "bp3", "name": "Upgrade", "productType": "upgrade_account", "price": 70000, "availability": {"available": 5},
-         "purchaseRequirements": {"customerAccounts": True}}]}
+         "purchaseRequirements": {"customerAccounts": True}},
+        {"id": "bp4", "name": "Canva Pro Invite", "productType": "account", "price": 40000, "availability": {"available": 7},
+         "purchaseRequirements": {"customerEmail": True}}]}
 
     def setUp(self):
         import suppliers as sp, fulfil
@@ -1238,12 +1240,26 @@ class SupplierBuyerApi(unittest.TestCase):
         with self.assertRaises(ApiError):
             self.sp.save(conn, {"name": "X", "base_url": "https://canboso.com", "api_key": "k", "kind": "buyer"})
         out = self.sp.import_catalog(conn, self.row, "/api/v2/telegram-buyer/products", 20, False, dry=False)
-        self.assertEqual((out["created"], out["total"]), (1, 1))  # slot + upgrade products are skipped
+        self.assertEqual((out["created"], out["total"]), (2, 2))  # slot + upgrade products are skipped; the plain "customer email" product is imported
         m, path, hdr, _ = self.seen[0]
         self.assertIn("key=tgb_secret", path)
         self.assertNotIn("Authorization", hdr)
         si = conn.execute("SELECT si.cost, v.price, v.stock FROM supplier_items si JOIN variations v ON v.id=si.variation_id WHERE si.supplier_id=?", (self.sid,)).fetchone()
         self.assertEqual((si["cost"], si["price"], si["stock"]), (346, 415, 60))  # 90000 VND / 26000 = $3.46; +20% = $4.15
+
+    def test_customer_email_product_asks_buyer_and_sends_it(self):
+        self.sp.import_catalog(conn, self.row, "/api/v2/telegram-buyer/products", 20, False, dry=False)
+        si = conn.execute("SELECT variation_id, needs_email FROM supplier_items WHERE supplier_id=? AND external_id='bp4'", (self.sid,)).fetchone()
+        self.assertEqual(si["needs_email"], 1)
+        u = mk("buyer-email@example.com"); fund(u, "20")
+        with self.assertRaises(ApiError):
+            store.buy(conn, u, si["variation_id"], 1, "")                         # the buyer must give an email
+        self.reply["body"] = {"success": True, "order": {"orderCode": "OC9", "status": "completed"}, "payment": {"amount": 40000},
+                              "delivery": {"accounts": [{"user": "invite sent"}]}}
+        oid = store.buy(conn, u, si["variation_id"], 1, "", email="friend@example.com")
+        self.fulfil.forward(conn, conn.execute("SELECT id FROM supplier_orders WHERE order_id=?", (oid,)).fetchone()["id"])
+        post = [x for x in self.seen if x[0] == "POST"][-1]
+        self.assertEqual((post[3]["product_id"], post[3]["customerEmail"]), ("bp4", "friend@example.com"))
 
     def test_purchase_delivers_and_refunds(self):
         self.sp.import_catalog(conn, self.row, "/api/v2/telegram-buyer/products", 20, False, dry=False)
