@@ -149,7 +149,8 @@ def _clean_contact(k, v):
 
 def _user_json(u):
     return {"id": u["id"], "email": u["email"], "name": u["name"], "is_admin": bool(u["is_admin"]), "is_support": bool(u["is_support"]),
-            "balance": u["balance"] / 100, "ref_code": u["ref_code"], "created_at": u["created_at"]}
+            "balance": u["balance"] / 100, "ref_code": u["ref_code"], "created_at": u["created_at"],
+            "picture": (u["picture"] if "picture" in u.keys() else "") or ""}
 
 
 @route("POST", "/api/auth/register", "pub")
@@ -222,7 +223,7 @@ def api_google(r):
     fb = st.get("firebase_api_key", "").strip()
     if fb:  # same Firebase project as other sites -> the user is saved in Firebase Authentication too
         sub = "fb:" + firebase_register(cred, fb)[:60]
-    token, u = store.google_login(r.conn, sub, j.get("email", ""), j.get("name", ""), str(r.body.get("ref", ""))[:20])
+    token, u = store.google_login(r.conn, sub, j.get("email", ""), j.get("name", ""), str(r.body.get("ref", ""))[:20], j.get("picture", ""))
     r.set_cookie = token
     return {"user": _user_json(u)}
 
@@ -301,7 +302,7 @@ def api_buy(r):
         raise ApiError(429, "Please wait a moment and try again")
     vid, qty = r.need("variation_id", "qty")
     oid = store.buy(r.conn, r.user["id"], vid, qty, r.body.get("coupon", ""), str(r.body.get("email", ""))[:255],
-                    str(r.body.get("phone", ""))[:40], str(r.body.get("password", ""))[:200])
+                    str(r.body.get("phone", ""))[:40], str(r.body.get("password", ""))[:200], str(r.body.get("note", ""))[:2000])
     so = r.conn.execute("SELECT id FROM supplier_orders WHERE order_id=? AND status='queued'", (oid,)).fetchone()
     if so:
         fulfil.kick(so["id"])
@@ -420,6 +421,7 @@ def adm_catalog(r):
                 vd = rowdict(v)
                 vd["price"] = vd["price"] / 100
                 vd["available"] = inv.get(v["id"], 0) if p["mode"] == "auto" else v["stock"]
+                vd["fields"] = store.collect_fields(v)
                 pd["variations"].append(vd)
             cd["products"].append(pd)
         out.append(cd)
@@ -516,12 +518,12 @@ def staff_variation(r):
         raise ApiError(400, "Enter a price above zero")
     collect = _collect(b.get("collect"))
     if b.get("id"):
-        cur = r.conn.execute("UPDATE variations SET name=?,price=?,min_qty=?,max_qty=?,active=?,collect=? WHERE id=? AND product_id=?",
+        cur = r.conn.execute("UPDATE variations SET name=?,price=?,min_qty=?,max_qty=?,active=?,collect_fields=?,collect='' WHERE id=? AND product_id=?",
                              (str(name).strip()[:60], cents, mn, mx, _b(b.get("active", 1)), collect, _int(b["id"]), _int(pid)))
         if cur.rowcount == 0:
             raise ApiError(404, "Plan not found")
     else:
-        r.conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock,position,active,collect) VALUES(?,?,?,?,?,0,0,?,?)",
+        r.conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock,position,active,collect_fields) VALUES(?,?,?,?,?,0,0,?,?)",
                        (_int(pid), str(name).strip()[:60], cents, mn, mx, _b(b.get("active", 1)), collect))
     return {"ok": True}
 
@@ -569,7 +571,7 @@ def quick_add(r):
         pid = cur.lastrowid
         vids = []
         for i, (pn, price, mn, mx, _items, collect) in enumerate(clean):
-            vids.append(r.conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock,position,active,collect) VALUES(?,?,?,?,?,0,?,1,?)", (pid, pn, price, mn, mx, i, collect)).lastrowid)
+            vids.append(r.conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock,position,active,collect_fields) VALUES(?,?,?,?,?,0,?,1,?)", (pid, pn, price, mn, mx, i, collect)).lastrowid)
     added = 0
     for vid, c in zip(vids, clean):
         if c[4]:
@@ -769,10 +771,15 @@ def adm_product(r):
 
 
 def _collect(v):
-    v = str(v or "")
-    if v not in ("", "email", "phone", "email_pass"):
+    """Accepts a list or comma string of email/password/phone/note (or an old single option); returns the canonical comma string."""
+    if isinstance(v, (list, tuple)):
+        toks = [str(x) for x in v]
+    else:
+        v = str(v or "")
+        toks = list(store._LEGACY_COLLECT.get(v, [])) if v in store._LEGACY_COLLECT else [x for x in v.split(",") if x]
+    if any(t not in store.COLLECT_TOKENS for t in toks):
         raise ApiError(400, "Invalid 'collect from buyer' option")
-    return v
+    return ",".join(t for t in store.COLLECT_TOKENS if t in toks)
 
 
 @route("POST", "/api/admin/variation", "admin")
@@ -787,11 +794,11 @@ def adm_variation(r):
     cents = to_cents(price)
     collect = _collect(b.get("collect"))
     if b.get("id"):
-        r.conn.execute("UPDATE variations SET name=?,price=?,min_qty=?,max_qty=?,stock=?,position=?,active=?,collect=? WHERE id=?",
+        r.conn.execute("UPDATE variations SET name=?,price=?,min_qty=?,max_qty=?,stock=?,position=?,active=?,collect_fields=?,collect='' WHERE id=?",
                        (str(name).strip()[:60], cents, mn, mx, max(0, _int(b.get("stock"))), _int(b.get("position")),
                         _b(b.get("active", 1)), collect, _int(b["id"])))
     else:
-        r.conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock,position,active,collect) VALUES(?,?,?,?,?,?,?,?,?)",
+        r.conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock,position,active,collect_fields) VALUES(?,?,?,?,?,?,?,?,?)",
                        (_int(pid), str(name).strip()[:60], cents, mn, mx, max(0, _int(b.get("stock"))), _int(b.get("position")),
                         _b(b.get("active", 1)), collect))
     return {"ok": True}
@@ -1301,7 +1308,7 @@ def adm_upload(r):
 
 # ============================================================ server
 _GZ = {}
-CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; script-src 'self' https://accounts.google.com/gsi/client; "
+CSP = ("default-src 'self'; img-src 'self' data: blob: https://*.googleusercontent.com; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; script-src 'self' https://accounts.google.com/gsi/client; "
        "connect-src 'self' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; "
        "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 

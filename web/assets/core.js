@@ -98,11 +98,28 @@
   }
 
   /* ---------- generic form modal (admin) ---------- */
+  var COLLECT_OPTS = [["email", "✉ Email"], ["password", "🔑 Password"], ["phone", "☎ Phone number"], ["note", "📝 Description / details (up to ~200 words)"]];
+  function checksValue(box) { return [].map.call(box.querySelectorAll("input:checked"), function (i) { return i.value; }).join(","); }
+  function checksHtml(cls, on) {
+    return '<div class="chks ' + cls + '">' + COLLECT_OPTS.map(function (o) {
+      return '<label class="chk"><input type="checkbox" value="' + o[0] + '"' + ((on || []).indexOf(o[0]) >= 0 ? " checked" : "") + "> " + o[1] + "</label>";
+    }).join("") + "</div>";
+  }
+  function avatarInner(u, ini) {
+    return u && u.picture ? '<img src="' + esc(u.picture) + '" alt="" referrerpolicy="no-referrer" onerror="this.remove()">' + '<span class="ini">' + esc(ini) + "</span>" : esc(ini);
+  }
   function formModal(title, fields, values, onSave) {
     values = values || {};
     var html = "<h3>" + esc(title) + '</h3><form class="form">';
     fields.forEach(function (f) {
       var v = values[f.k] != null ? values[f.k] : (f.def != null ? f.def : "");
+      if (f.type === "checks") {
+        var on = Array.isArray(v) ? v : String(v).split(",");
+        html += '<div class="fld"><span>' + esc(f.label) + '</span><div class="chks" data-k="' + f.k + '">' + f.options.map(function (o) {
+          return '<label class="chk"><input type="checkbox" value="' + esc(o[0]) + '"' + (on.indexOf(o[0]) >= 0 ? " checked" : "") + "> " + esc(o[1]) + "</label>";
+        }).join("") + "</div>" + (f.help ? '<small class="muted">' + esc(f.help) + "</small>" : "") + "</div>";
+        return;
+      }
       html += '<label class="fld"><span>' + esc(f.label) + "</span>";
       if (f.type === "textarea") html += '<textarea name="' + f.k + '" rows="' + (f.rows || 4) + '">' + esc(v) + "</textarea>";
       else if (f.type === "select") html += '<select name="' + f.k + '">' + f.options.map(function (o) {
@@ -149,6 +166,7 @@
       e.preventDefault();
       var out = {};
       fields.forEach(function (f) {
+        if (f.type === "checks") { out[f.k] = checksValue(form.querySelector('.chks[data-k="' + f.k + '"]')); return; }
         var el = form.elements[f.k];
         out[f.k] = f.type === "checkbox" ? (el.checked ? 1 : 0) : el.value;
       });
@@ -222,8 +240,8 @@
   function profileMenu(u) {
     var nm = (u.name || u.email || "?").trim(), ini = nm.charAt(0).toUpperCase();
     return '<div class="pm"><a class="wchip" href="account.html#wallet" title="Wallet balance"><span>Wallet</span> <b>' + money(u.balance) + '</b></a>' +
-      '<button class="avatar" id="pmBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Profile menu">' + esc(ini) + '</button>' +
-      '<div class="pm-menu" id="pmMenu" hidden><div class="pm-head"><span class="avatar big">' + esc(ini) + '</span><div><b>' + esc(u.name || "Your account") + '</b><small>' + esc(u.email || "") + '</small></div></div>' +
+      '<button class="avatar" id="pmBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Profile menu">' + avatarInner(u, ini) + '</button>' +
+      '<div class="pm-menu" id="pmMenu" hidden><div class="pm-head"><span class="avatar big">' + avatarInner(u, ini) + '</span><div><b>' + esc(u.name || "Your account") + '</b><small>' + esc(u.email || "") + '</small></div></div>' +
       '<div class="pm-wal"><div><small>Wallet balance</small><b>' + money(u.balance) + '</b></div><a class="btn btn-primary btn-sm" href="account.html#wallet">Add funds</a></div>' +
       '<a href="account.html#orders">▤ My orders</a><a href="account.html#profile">☺ Profile</a><a href="account.html#referral">✦ Referral</a>' +
       (u.is_admin ? '<a href="admin.html">⚙ Admin panel</a>' : u.is_support ? '<a href="admin.html">⚙ Support panel</a>' : "") + '<button type="button" id="pmOut">⎋ Sign out</button></div></div>';
@@ -283,5 +301,5 @@
     if (s.store_name) { S.BRAND = s.store_name; document.querySelectorAll(".logo").forEach(function (l) { var n = l.querySelector("#brand-name"); if (n) n.textContent = s.store_name; }); }
   }).catch(function () {});
 
-  window.Core = { $: $, esc: esc, money: money, usd: usd, curr: curr, api: api, me: me, icon: icon, glyphs: Object.keys(G).concat(["mono"]), toast: toast, modal: modal, authModal: authModal, copy: copy, busy: busy, formModal: formModal, ready: ready };
+  window.Core = { $: $, esc: esc, money: money, usd: usd, curr: curr, api: api, me: me, icon: icon, glyphs: Object.keys(G).concat(["mono"]), toast: toast, modal: modal, authModal: authModal, copy: copy, busy: busy, formModal: formModal, ready: ready, COLLECT_OPTS: COLLECT_OPTS, checksValue: checksValue, checksHtml: checksHtml, avatarInner: avatarInner };
 })();

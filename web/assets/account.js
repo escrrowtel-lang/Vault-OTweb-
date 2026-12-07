@@ -71,7 +71,7 @@
     return ((parts[0] || "?").charAt(0) + (parts.length > 1 ? parts[1].charAt(0) : "")).toUpperCase();
   }
   function dash(u) {
-    root.innerHTML = '<div class="card profile"><div class="avatar">' + esc(initials(u)) + '</div><div class="pmain"><h1>' + esc(u.name || "My account") + '</h1><p class="muted">' + esc(u.email) +
+    root.innerHTML = '<div class="card profile"><div class="avatar">' + C.avatarInner(u, initials(u)) + '</div><div class="pmain"><h1>' + esc(u.name || "My account") + '</h1><p class="muted">' + esc(u.email) +
       (u.created_at ? " · Member since " + new Date(u.created_at * 1000).toLocaleDateString(undefined, { month: "short", year: "numeric" }) : "") + '</p></div>' +
       '<div class="balbox"><small>Wallet balance</small><b>' + money(u.balance) + '</b><a class="btn btn-primary btn-sm" href="#wallet">Add funds</a></div></div>' +
       '<div class="stats4" id="stats"></div>' +

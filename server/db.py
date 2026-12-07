@@ -88,7 +88,8 @@ CREATE TABLE IF NOT EXISTS variations(
   stock INTEGER NOT NULL DEFAULT 0 CHECK(stock >= 0),
   position INTEGER NOT NULL DEFAULT 0,
   active INTEGER NOT NULL DEFAULT 1,
-  collect TEXT NOT NULL DEFAULT '' CHECK(collect IN ('','email','phone','email_pass'))
+  collect TEXT NOT NULL DEFAULT '' CHECK(collect IN ('','email','phone','email_pass')),
+  collect_fields TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS inventory(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -393,6 +394,8 @@ MIGRATIONS = [("suppliers", "kind", "TEXT NOT NULL DEFAULT 'generic'"), ("suppli
               ("suppliers", "synced_at", "INTEGER NOT NULL DEFAULT 0"),
               ("users", "google_sub", "TEXT NOT NULL DEFAULT ''"),
               ("variations", "collect", "TEXT NOT NULL DEFAULT ''"),
+              ("variations", "collect_fields", "TEXT NOT NULL DEFAULT ''"),
+              ("users", "picture", "TEXT NOT NULL DEFAULT ''"),
               ("orders", "buyer_info", "TEXT NOT NULL DEFAULT ''")]
 
 

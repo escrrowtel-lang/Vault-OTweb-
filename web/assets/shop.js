@@ -16,9 +16,9 @@
   function tags(p) {
     var t = [];
     if (p.mode === "auto" && p.variations.some(function (v) { return v.stock > 0; })) t.push('<span class="tag t-fast">⚡ Instant</span>');
-    if (p.variations.some(function (v) { return v.collect === "email"; })) t.push('<span class="tag">✉ Email activation</span>');
-    if (p.variations.some(function (v) { return v.collect === "phone"; })) t.push('<span class="tag">☎ Phone activation</span>');
-    if (p.variations.some(function (v) { return v.collect === "email_pass"; })) t.push('<span class="tag">✉ Account login needed</span>');
+    if (p.variations.some(function (v) { return (v.fields || []).indexOf("email") >= 0 && v.fields.length === 1; })) t.push('<span class="tag">✉ Email activation</span>');
+    if (p.variations.some(function (v) { return (v.fields || []).indexOf("phone") >= 0; })) t.push('<span class="tag">☎ Phone activation</span>');
+    if (p.variations.some(function (v) { return (v.fields || []).indexOf("password") >= 0 || (v.fields || []).indexOf("note") >= 0; })) t.push('<span class="tag">✉ Account login needed</span>');
     if (p.variations.length > 1) t.push('<span class="tag">' + p.variations.length + " plans</span>");
     return t.join("");
   }
@@ -99,6 +99,7 @@
       '<div class="qrow" id="emrow" hidden><input id="semail" class="search" type="email" placeholder="Email to activate the subscription on" autocomplete="email"></div>' +
       '<div class="qrow" id="phrow" hidden><input id="sphone" class="search" type="tel" placeholder="Phone number to activate the subscription on" autocomplete="tel"></div>' +
       '<div class="qrow" id="pwrow" hidden><input id="spass" class="search" type="text" placeholder="Account password" autocomplete="off"></div>' +
+      '<div class="qrow" id="ntrow" hidden><textarea id="snote" class="search" rows="5" maxlength="1500" placeholder="Write the details we need (up to about 200 words)"></textarea><small class="muted" id="ntcnt"></small></div>' +
       '<div class="qrow"><input id="coupon" class="search" placeholder="Coupon code (optional)"><button class="btn btn-ghost btn-sm" id="capply" type="button">Apply</button></div>' +
       '<div class="note" id="note"></div><div class="total"><span>Total</span><b id="tot">$0.00</b></div>' +
       '<button class="btn btn-primary btn-lg" id="buy" style="width:100%"></button></div>');
@@ -111,10 +112,12 @@
       var gross = Math.round(sel.price * 100) * q, disc = Math.floor(gross * pct / 100);
       $("#tot", el).textContent = money((gross - disc) / 100);
       $("#note", el).textContent = pct ? pct + "% coupon discount applied" : (sel.prebook ? "Currently sold out. Pre-order now and it will be delivered automatically when stock arrives, usually within a few hours." : "");
-      $("#emrow", el).hidden = sel.collect !== "email" && sel.collect !== "email_pass";
-      $("#phrow", el).hidden = sel.collect !== "phone";
-      $("#pwrow", el).hidden = sel.collect !== "email_pass";
-      if (sel.collect) { $("#qty", el).value = 1; }
+      var fl = sel.fields || [];
+      $("#emrow", el).hidden = fl.indexOf("email") < 0;
+      $("#phrow", el).hidden = fl.indexOf("phone") < 0;
+      $("#pwrow", el).hidden = fl.indexOf("password") < 0;
+      $("#ntrow", el).hidden = fl.indexOf("note") < 0;
+      if (fl.length) { $("#qty", el).value = 1; }
       $("#buy", el).textContent = sel.prebook ? "Pre-order now" : "Buy now";
     }
     el.addEventListener("change", function (e) {
@@ -145,9 +148,10 @@
         if (!u) { location.href = "account.html?next=" + encodeURIComponent(location.pathname.split("/").pop() + location.search); return; }
         return C.busy(b, function () {
           return C.api("POST", "/api/buy", { variation_id: sel.id, qty: parseInt($("#qty", el).value, 10), coupon: $("#coupon", el).value,
-            email: (sel.collect === "email" || sel.collect === "email_pass") ? $("#semail", el).value : "",
-            phone: sel.collect === "phone" ? $("#sphone", el).value : "",
-            password: sel.collect === "email_pass" ? $("#spass", el).value : "" })
+            email: (sel.fields || []).indexOf("email") >= 0 ? $("#semail", el).value : "",
+            phone: (sel.fields || []).indexOf("phone") >= 0 ? $("#sphone", el).value : "",
+            password: (sel.fields || []).indexOf("password") >= 0 ? $("#spass", el).value : "",
+            note: (sel.fields || []).indexOf("note") >= 0 ? $("#snote", el).value : "" })
             .then(function (d) { done(m, d.order); });
         });
       });

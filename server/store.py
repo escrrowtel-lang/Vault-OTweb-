@@ -72,7 +72,30 @@ def login(conn, email, password):
     return token, u
 
 
-def google_login(conn, sub, email, name, ref=""):
+COLLECT_TOKENS = ("email", "password", "phone", "note")
+_LEGACY_COLLECT = {"email": ["email"], "phone": ["phone"], "email_pass": ["email", "password"]}
+NOTE_MAX = 1500  # about 200 words
+
+
+def collect_fields(row, supplier_needs_email=False):
+    """Which things the buyer must give at checkout for this plan (admin/reseller choice; falls back to the older single option)."""
+    raw = (row["collect_fields"] if "collect_fields" in row.keys() else "") or ""
+    f = [t for t in COLLECT_TOKENS if t in raw.split(",")]
+    if not f:
+        f = list(_LEGACY_COLLECT.get(row["collect"] or "", []))
+    if not f and supplier_needs_email:
+        f = ["email"]
+    return f
+
+
+def clean_picture(url):
+    """Only keep a Google profile photo URL (https, *.googleusercontent.com)."""
+    url = str(url or "").strip()
+    m = re.match(r"^https://([a-z0-9-]+\.)*googleusercontent\.com/[A-Za-z0-9_./=~%+-]{1,300}$", url)
+    return url if m else ""
+
+
+def google_login(conn, sub, email, name, ref="", picture=""):
     """Sign in (or sign up) with a Google identity whose email Google has verified. Returns (session token, user row)."""
     email = (email or "").strip().lower()
     if not sub or not EMAIL_RE.match(email):
@@ -96,6 +119,10 @@ def google_login(conn, sub, email, name, ref=""):
                 u = conn.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
         if u["blocked"]:
             raise ApiError(403, "This account has been blocked")
+        pic = clean_picture(picture)
+        if pic and pic != u["picture"]:
+            conn.execute("UPDATE users SET picture=? WHERE id=?", (pic, u["id"]))
+            u = conn.execute("SELECT * FROM users WHERE id=?", (u["id"],)).fetchone()
         token = secrets.token_urlsafe(32)
         conn.execute("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)",
                      (hashlib.sha256(token.encode()).hexdigest(), u["id"], now() + SESSION_TTL))
@@ -260,7 +287,7 @@ def public_catalog(conn):
     inv = stock_map(conn)
     apps = {a["id"]: a for a in conn.execute("SELECT * FROM apps WHERE active=1").fetchall()}
     prods_by_cat = _group(conn.execute("SELECT id,category_id,name,substr(description,1,180) AS description,image,glyph,color,mode,app_id,pinned FROM products WHERE active=1 ORDER BY pinned DESC,position,id").fetchall(), "category_id")
-    vars_by_prod = _group(conn.execute("SELECT id,product_id,name,price,stock,min_qty,max_qty,collect FROM variations WHERE active=1 ORDER BY position,price,id").fetchall(), "product_id")
+    vars_by_prod = _group(conn.execute("SELECT id,product_id,name,price,stock,min_qty,max_qty,collect,collect_fields FROM variations WHERE active=1 ORDER BY position,price,id").fetchall(), "product_id")
     for c in conn.execute("SELECT * FROM categories WHERE active=1 ORDER BY position,id").fetchall():
         prods = []
         for p in prods_by_cat.get(c["id"], []):
@@ -268,11 +295,11 @@ def public_catalog(conn):
             for v in vars_by_prod.get(p["id"], []):
                 stock = inv.get(v["id"], 0) if p["mode"] == "auto" else v["stock"]
                 # an admin-set "collect" on the plan wins; a supplier that itself requires an email still works if not overridden
-                collect = v["collect"] or ("email" if v["id"] in needs else "")
+                fields = collect_fields(v, v["id"] in needs)
                 vs.append({"id": v["id"], "name": v["name"], "price": v["price"] / 100, "stock": stock,
                            "min_qty": v["min_qty"], "max_qty": v["max_qty"],
                            "prebook": p["mode"] == "auto" and stock == 0,
-                           "needs_email": collect in ("email", "email_pass"), "collect": collect})
+                           "needs_email": "email" in fields, "fields": fields})
             if vs:
                 app = apps.get(p["app_id"] or 0)
                 # the app's single logo wins over a product's own image, so every product of an app looks the same
@@ -436,7 +463,7 @@ def _deliver_items(conn, variation_id, qty, order_id):
     return "\n".join(r["content"] for r in rows)
 
 
-def buy(conn, user_id, variation_id, qty, coupon_code="", email="", phone="", password=""):
+def buy(conn, user_id, variation_id, qty, coupon_code="", email="", phone="", password="", note=""):
     try:
         qty = int(qty)
         variation_id = int(variation_id)
@@ -458,27 +485,36 @@ def buy(conn, user_id, variation_id, qty, coupon_code="", email="", phone="", pa
                           "JOIN suppliers s ON s.id=si.supplier_id WHERE si.variation_id=? AND s.active=1 AND s.kind IN ('prodseller','buyer')",
                           (variation_id,)).fetchone() if v["mode"] == "manual" else None
         # admin-set "collect" on the plan itself (works for any product: auto, manual, supplier-linked or self-made)
-        collect = v["collect"] or ("email" if (si and si["needs_email"]) else "")
+        fields = collect_fields(v, bool(si and si["needs_email"]))
         emails = ""
         buyer_info = ""
-        if collect:
+        if fields:
             if qty != 1:
                 raise ApiError(400, "This product can only be ordered one at a time")
-            if collect in ("email", "email_pass"):
+            lines = []
+            if "email" in fields:
                 emails = " ".join(str(email or "").split()).lower()
                 if not EMAIL_RE.match(emails) or "," in emails:
                     raise ApiError(400, "Enter the email address that should receive this subscription")
-                buyer_info = "Email: %s" % emails
-            if collect == "email_pass":
+                lines.append("Email: %s" % emails)
+            if "password" in fields:
                 pw = str(password or "")
                 if not pw or len(pw) > 200:
                     raise ApiError(400, "Enter the account password for this subscription")
-                buyer_info += "\nPassword: %s" % pw
-            if collect == "phone":
+                lines.append("Password: %s" % pw)
+            if "phone" in fields:
                 ph = re.sub(r"\s+", "", str(phone or ""))
                 if not PHONE_RE.match(ph):
                     raise ApiError(400, "Enter the phone number that should receive this subscription")
-                buyer_info = "Phone: %s" % ph
+                lines.append("Phone: %s" % ph)
+            if "note" in fields:
+                nt = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(note or "")).strip()
+                if not nt:
+                    raise ApiError(400, "Please fill in the details we asked for")
+                if len(nt) > NOTE_MAX:
+                    raise ApiError(400, "Details are too long (max %d characters, about 200 words)" % NOTE_MAX)
+                lines.append("Details: %s" % nt)
+            buyer_info = "\n".join(lines)
         stock = available(conn, variation_id, v["mode"])
         preorder = 0
         if v["mode"] == "auto":

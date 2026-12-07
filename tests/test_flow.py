@@ -362,6 +362,8 @@ class Http(unittest.TestCase):
         self.assertEqual((got["telegram"]["url"], got["whatsapp"]["url"]), ("https://t.me/VaultHelp", "https://wa.me/919876543210"))
         self.assertEqual(self.call("POST", "/api/admin/settings", {"support_instagram": "bad name!"}, opener=adm)[0], 400)
         # saving the mailbox login switches UPI auto-verify on and reports the connection test
+        _orig_tb = autopay.test_binance
+        self.addCleanup(setattr, autopay, "test_binance", _orig_tb)
         autopay.test_binance = lambda conn, call=None: (True, "Binance connected")
         c, d = self.call("POST", "/api/admin/settings", {"imap_host": "127.0.0.1", "imap_user": "a@b.com", "imap_pass": "x" * 16, "binance_api_key": "K" * 10, "binance_api_secret": "S" * 10}, opener=adm)
         self.assertEqual(c, 200)
@@ -704,6 +706,43 @@ class Profile(unittest.TestCase):
         self.assertEqual(store.update_profile(conn, uid, "  Asha   K  "), "Asha K")
 
 
+class BuyerFields(unittest.TestCase):
+    def _plan(self, fields):
+        cid = conn.execute("INSERT INTO categories(name) VALUES('BF')").lastrowid
+        pid = conn.execute("INSERT INTO products(category_id,name,mode) VALUES(?,?,'manual')", (cid, "BF prod")).lastrowid
+        return conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock,collect_fields) VALUES(?,?,500,1,1,5,?)",
+                            (pid, "1 Month", fields)).lastrowid
+
+    def test_any_mix_of_email_password_phone_and_note(self):
+        vid = self._plan("email,password,phone,note")
+        u = mk("bf1@example.com"); fund(u, "20")
+        with self.assertRaises(ApiError):
+            store.buy(conn, u, vid, 1, "", email="a@b.com", phone="+919876543210", password="pw")        # note missing
+        with self.assertRaises(ApiError):
+            store.buy(conn, u, vid, 1, "", email="a@b.com", phone="+919876543210", password="pw", note="x" * 1501)
+        oid = store.buy(conn, u, vid, 1, "", email="a@b.com", phone="+919876543210", password="pw", note="Please activate on profile 2")
+        bi = conn.execute("SELECT buyer_info FROM orders WHERE id=?", (oid,)).fetchone()["buyer_info"]
+        for part in ("Email: a@b.com", "Password: pw", "Phone: +919876543210", "Details: Please activate on profile 2"):
+            self.assertIn(part, bi)
+
+    def test_old_single_option_still_works_and_note_only(self):
+        cid = conn.execute("SELECT id FROM categories LIMIT 1").fetchone()["id"]
+        pid = conn.execute("INSERT INTO products(category_id,name,mode) VALUES(?,?,'manual')", (cid, "old")).lastrowid
+        vid = conn.execute("INSERT INTO variations(product_id,name,price,stock,collect) VALUES(?,?,500,5,'email_pass')", (pid, "old plan")).lastrowid
+        self.assertEqual(store.collect_fields(conn.execute("SELECT * FROM variations WHERE id=?", (vid,)).fetchone()), ["email", "password"])
+        v2 = self._plan("note")
+        u = mk("bf2@example.com"); fund(u, "20")
+        oid = store.buy(conn, u, v2, 1, "", note="my details")
+        self.assertEqual(conn.execute("SELECT buyer_info FROM orders WHERE id=?", (oid,)).fetchone()["buyer_info"], "Details: my details")
+
+    def test_google_photo_saved_only_if_google_url(self):
+        self.assertEqual(store.clean_picture("https://lh3.googleusercontent.com/a/abc=s96-c"), "https://lh3.googleusercontent.com/a/abc=s96-c")
+        for bad in ("http://lh3.googleusercontent.com/a", "https://evil.com/a.png", "javascript:alert(1)", "https://x.googleusercontent.com.evil.com/a"):
+            self.assertEqual(store.clean_picture(bad), "")
+        tok, u = store.google_login(conn, "sub-pic", "pic@example.com", "Pic", "", "https://lh3.googleusercontent.com/a/abc=s96-c")
+        self.assertEqual(u["picture"], "https://lh3.googleusercontent.com/a/abc=s96-c")
+
+
 class AutoPay(unittest.TestCase):
     BANK = ("Subject: Credited\nDear customer, Rs. 500.00 has been credited to your account "
             "via UPI. UPI Ref No 412345678901. Thank you.")
@@ -711,6 +750,7 @@ class AutoPay(unittest.TestCase):
     def setUp(self):
         import autopay
         self.ap = autopay
+        conn.execute("UPDATE settings SET value='upi,binance_id,usdt_bep20' WHERE key='methods_enabled'")
         for k, v in (("upi_auto", "1"), ("upi_alert_senders", "alerts@bank.example"), ("binance_auto", "1")):
             conn.execute("UPDATE settings SET value=? WHERE key=?", (v, k))
         conn.execute("UPDATE settings SET value='100' WHERE key='usd_inr_rate'")

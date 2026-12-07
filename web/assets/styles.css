@@ -831,3 +831,11 @@ html.intro-pending body>*:not(.intro){visibility:hidden}
 .aiv-fail{padding:16px;color:#ffb4b4;font-size:13px;text-align:center}
 .aiv-p{margin:8px 0 4px;font-size:14px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .aiv-btns{display:flex;gap:8px;margin-top:10px}
+
+.avatar{position:relative;overflow:hidden}
+.avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block}
+.avatar:has(img){border:0;padding:0}
+.chks{display:grid;gap:8px;margin-top:6px}
+.chk{display:flex;align-items:center;gap:8px;font-weight:500;cursor:pointer}
+.chk input{width:auto;margin:0}
+.qrow textarea{width:100%;font:inherit}

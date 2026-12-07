@@ -103,8 +103,8 @@
           h += '<div class="aprod"><div class="orow">' + '<div class="mhead" style="margin:0">' + C.icon(p, 44) + "<div><b>" + esc(p.name) + '</b>' + (p.pinned ? ' <span class="badge b-in">pinned</span>' : "") + ' <span class="badge ' + (p.mode === "auto" ? "b-in" : "b-pre") + '">' + p.mode + "</span>" + (p.quick_drop ? ' <span class="badge b-low">quick drop</span>' : "") + (p.active ? "" : ' <span class="badge b-out">hidden</span>') + "</div></div>" +
             '<div><button class="btn btn-ghost btn-sm" data-a="editprod" data-id="' + p.id + '">Edit</button> <button class="btn btn-ghost btn-sm" data-a="newvar" data-id="' + p.id + '">+ Plan</button></div></div>';
           if (p.variations.length) h += '<div class="tbl"><table><tr><th>Plan</th><th>Price</th><th>Qty</th><th>' + (p.mode === "auto" ? "Inventory" : "Stock") + "</th><th></th></tr>" + p.variations.map(function (v) {
-            var COLLECT_LABEL = { email: "✉ Email", phone: "☎ Phone", email_pass: "✉ Email+Password" };
-            return "<tr><td>" + esc(v.name) + (v.active ? "" : " <small>(hidden)</small>") + (v.collect ? ' <span class="badge b-low">' + COLLECT_LABEL[v.collect] + "</span>" : "") + "</td><td>" + money(v.price) + "</td><td>" + v.min_qty + "–" + v.max_qty + "</td><td>" + v.available + '</td><td><button class="btn btn-ghost btn-sm" data-a="editvar" data-id="' + v.id + '">Edit</button> ' +
+            var COLLECT_LABEL = { email: "✉ Email", password: "🔑 Password", phone: "☎ Phone", note: "📝 Details" };
+            return "<tr><td>" + esc(v.name) + (v.active ? "" : " <small>(hidden)</small>") + ((v.fields || []).length ? ' <span class="badge b-low">' + v.fields.map(function (x) { return COLLECT_LABEL[x]; }).join(" + ") + "</span>" : "") + "</td><td>" + money(v.price) + "</td><td>" + v.min_qty + "–" + v.max_qty + "</td><td>" + v.available + '</td><td><button class="btn btn-ghost btn-sm" data-a="editvar" data-id="' + v.id + '">Edit</button> ' +
               (p.mode === "auto" ? '<button class="btn btn-primary btn-sm" data-a="inv" data-id="' + v.id + '">Inventory</button>' : "") + "</td></tr>";
           }).join("") + "</table></div>";
           h += "</div>";
@@ -132,9 +132,7 @@
         return [{ k: "name", label: "Plan name (1 Month, 1 Year…)" }, { k: "price", label: "Price (USD)", type: "number", step: "0.01" },
           { k: "min_qty", label: "Min qty", type: "number", def: 1 }, { k: "max_qty", label: "Max qty", type: "number", def: 1 }]
           .concat(mode === "manual" ? [{ k: "stock", label: "Stock (number)", type: "number", def: 0 }] : [])
-          .concat([{ k: "collect", label: "Ask the buyer for, at checkout (optional)", type: "select", options: [
-            ["", "Nothing"], ["email", "Email (where to deliver)"], ["phone", "Phone number (where to deliver)"],
-            ["email_pass", "Email & password (account to deliver into)"]] }])
+          .concat([{ k: "collect", label: "Ask the buyer for, at checkout (tick any; leave empty for nothing)", type: "checks", options: C.COLLECT_OPTS, help: "Delivery is made on what the buyer enters. Details = a free message box (about 200 words)." }])
           .concat([{ k: "position", label: "Sort order", type: "number", def: 0 }, { k: "active", label: "Visible", type: "checkbox", def: 1 }]);
       };
       el.onclick = function (e) {
@@ -157,7 +155,7 @@
         else if (a === "newprod") C.formModal("New product", prodF, { category_id: id }, save("/api/admin/product", {}));
         else if (a === "editprod") { var fp = findProd(id); C.busy(b, function () { return C.api("GET", "/api/admin/product-desc?id=" + id).then(function (d) { var full = {}; for (var k in fp) full[k] = fp[k]; full.description = d.description; C.formModal("Edit product", prodF, full, save("/api/admin/product", { id: id })); }); }); }
         else if (a === "newvar") C.formModal("New plan", varF(findProd(id).mode), {}, save("/api/admin/variation", { product_id: id }));
-        else if (a === "editvar") { var fv = findVar(id); C.formModal("Edit plan", varF(fv[1].mode), fv[0], save("/api/admin/variation", { id: id, product_id: fv[1].id })); }
+        else if (a === "editvar") { var fv = findVar(id); C.formModal("Edit plan", varF(fv[1].mode), Object.assign({}, fv[0], { collect: fv[0].fields || [] }), save("/api/admin/variation", { id: id, product_id: fv[1].id })); }
         else if (a === "inv") inventory(id, findVar(id)[0]);
       };
     });
@@ -195,7 +193,7 @@
       var appOpts = '<option value="0">— no app —</option>' + meta.apps.map(function (a) { return '<option value="' + a.id + '">' + esc(a.name) + "</option>"; }).join("");
       var catOpts = '<option value="0">Auto (same as the app)</option>' + meta.categories.map(function (c) { return '<option value="' + c.id + '">' + esc(c.name) + "</option>"; }).join("");
       var planRow = '<div class="card inner qa-plan" style="margin-top:10px;padding:12px"><div class="grid" style="grid-template-columns:2fr 1fr 1fr 1fr;gap:8px"><label class="fld"><span>Plan name</span><input class="pn" placeholder="1 Month"></label><label class="fld"><span>Price (USD)</span><input class="pp" type="number" step="0.01"></label><label class="fld"><span>Min qty</span><input class="pmin" type="number" value="1"></label><label class="fld"><span>Max qty</span><input class="pmax" type="number" value="1"></label></div>' +
-        '<label class="fld"><span>Ask the buyer for, at checkout (optional)</span><select class="pco"><option value="">Nothing</option><option value="email">Email (where to deliver)</option><option value="phone">Phone number (where to deliver)</option><option value="email_pass">Email &amp; password (account to deliver into)</option></select></label>' +
+        '<div class="fld"><span>Ask the buyer for, at checkout (tick any)</span>' + C.checksHtml("pco") + '</div>' +
         '<label class="fld"><span>Inventory for this plan (one per line: account, link or code)</span><textarea class="pit" rows="3" placeholder="email:password"></textarea></label><button type="button" class="btn btn-ghost btn-sm qa-rm">Remove plan</button></div>';
       var m = C.modal('<h3>⚡ Quick add product</h3><form class="form" id="qaf"><label class="fld"><span>App (the logo + name will show on this product)</span><select name="app_id">' + appOpts + '</select></label>' +
         '<label class="fld"><span>Category</span><select name="category_id">' + catOpts + '</select></label><label class="fld"><span>Product name</span><input name="name" required></label>' +
@@ -207,7 +205,7 @@
       f.onsubmit = function (e) {
         e.preventDefault();
         var plans = [].map.call(f.querySelectorAll(".qa-plan"), function (r) {
-          return { name: $(".pn", r).value, price: $(".pp", r).value, min_qty: $(".pmin", r).value, max_qty: $(".pmax", r).value, items: $(".pit", r).value, collect: $(".pco", r).value };
+          return { name: $(".pn", r).value, price: $(".pp", r).value, min_qty: $(".pmin", r).value, max_qty: $(".pmax", r).value, items: $(".pit", r).value, collect: C.checksValue($(".pco", r)) };
         });
         C.busy($("button[type=submit]", f), function () {
           return P("/api/staff/quickadd", { app_id: parseInt(f.elements.app_id.value, 10), category_id: parseInt(f.elements.category_id.value, 10), name: f.elements.name.value, description: f.elements.description.value, plans: plans }).then(function (r) {
@@ -262,8 +260,8 @@
         var p = prods[id];
         h += '<div class="card" style="margin-bottom:14px"><div class="orow"><div class="mhead" style="margin:0">' + C.icon(p, 44) + "<div><b>" + esc(p.name) + "</b>" + (p.active ? "" : ' <span class="badge b-out">hidden</span>') + '</div></div><div><button class="btn btn-ghost btn-sm" data-a="editprod" data-id="' + p.id + '">Edit</button> <button class="btn btn-ghost btn-sm" data-a="newvar" data-id="' + p.id + '">+ Plan</button></div></div>';
         if (p.variations.length) h += '<div class="tbl"><table><tr><th>Plan</th><th>Price</th><th>Qty</th><th>In stock</th><th></th></tr>' + p.variations.map(function (v) {
-          var COLLECT_LABEL = { email: "✉ Email", phone: "☎ Phone", email_pass: "✉ Email+Password" };
-          return "<tr><td>" + esc(v.name) + (v.active ? "" : " <small>(hidden)</small>") + (v.collect ? ' <span class="badge b-low">' + COLLECT_LABEL[v.collect] + "</span>" : "") + "</td><td>" + money(v.price) + "</td><td>" + v.min_qty + "–" + v.max_qty + "</td><td>" + v.available + '</td><td><button class="btn btn-ghost btn-sm" data-a="editvar" data-id="' + v.id + '">Edit</button> <button class="btn btn-primary btn-sm" data-a="inv" data-id="' + v.id + '">Inventory</button></td></tr>';
+          var COLLECT_LABEL = { email: "✉ Email", password: "🔑 Password", phone: "☎ Phone", note: "📝 Details" };
+          return "<tr><td>" + esc(v.name) + (v.active ? "" : " <small>(hidden)</small>") + ((v.fields || []).length ? ' <span class="badge b-low">' + v.fields.map(function (x) { return COLLECT_LABEL[x]; }).join(" + ") + "</span>" : "") + "</td><td>" + money(v.price) + "</td><td>" + v.min_qty + "–" + v.max_qty + "</td><td>" + v.available + '</td><td><button class="btn btn-ghost btn-sm" data-a="editvar" data-id="' + v.id + '">Edit</button> <button class="btn btn-primary btn-sm" data-a="inv" data-id="' + v.id + '">Inventory</button></td></tr>';
         }).join("") + "</table></div>";
         h += "</div>";
       });
@@ -274,9 +272,7 @@
         { k: "name", label: "Product name" }, { k: "description", label: "Description (activation steps etc.)", type: "textarea", rows: 5 },
         { k: "image", label: "Image (optional)", type: "image" }, { k: "active", label: "Visible", type: "checkbox", def: 1 }];
       var varF = [{ k: "name", label: "Plan name (1 Month, 1 Year…)" }, { k: "price", label: "Price (USD)", type: "number", step: "0.01" }, { k: "min_qty", label: "Min qty", type: "number", def: 1 }, { k: "max_qty", label: "Max qty", type: "number", def: 1 },
-        { k: "collect", label: "Ask the buyer for, at checkout (optional)", type: "select", options: [
-          ["", "Nothing"], ["email", "Email (where to deliver)"], ["phone", "Phone number (where to deliver)"],
-          ["email_pass", "Email & password (account to deliver into)"]] },
+        { k: "collect", label: "Ask the buyer for, at checkout (tick any; leave empty for nothing)", type: "checks", options: C.COLLECT_OPTS, help: "Delivery is made on what the buyer enters. Details = a free message box (about 200 words)." },
         { k: "active", label: "Visible", type: "checkbox", def: 1 }];
       var save = function (path, extra) { return function (v) { return P(path, Object.assign({}, v, extra)).then(function () { ok(); reload(); }); }; };
       el.onclick = function (e) {
@@ -286,7 +282,7 @@
         else if (a === "newprod") C.formModal("New product", prodF, {}, save("/api/staff/product", {}));
         else if (a === "editprod") C.busy(b, function () { return C.api("GET", "/api/admin/product-desc?id=" + id).then(function (d) { var full = Object.assign({}, prods[id], { description: d.description }); C.formModal("Edit product", prodF, full, save("/api/staff/product", { id: id })); }); });
         else if (a === "newvar") C.formModal("New plan", varF, {}, save("/api/staff/variation", { product_id: id }));
-        else if (a === "editvar") C.formModal("Edit plan", varF, vars[id][0], save("/api/staff/variation", { id: id, product_id: vars[id][1].id }));
+        else if (a === "editvar") C.formModal("Edit plan", varF, Object.assign({}, vars[id][0], { collect: vars[id][0].fields || [] }), save("/api/staff/variation", { id: id, product_id: vars[id][1].id }));
         else if (a === "inv") inventory(id, vars[id][0]);
       };
     });
