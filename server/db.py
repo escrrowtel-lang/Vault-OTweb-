@@ -232,6 +232,7 @@ CREATE TABLE IF NOT EXISTS payouts(
   paid_at INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS payouts_owner ON payouts(owner_id, id);
+CREATE TABLE IF NOT EXISTS tg_state(k TEXT PRIMARY KEY, v TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS ai_videos(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL,
@@ -286,6 +287,9 @@ DEFAULT_SETTINGS = {
     "support_whatsapp": "",
     "site_url": "",
     "aivideo_enabled": "0",
+    "tg_bot_token": "",
+    "tg_owner_id": "",
+    "tg_enabled": "0",
     "agnes_api_key": "",
     "upi_auto": "0",
     "imap_host": "imap.gmail.com",
@@ -396,6 +400,7 @@ MIGRATIONS = [("suppliers", "kind", "TEXT NOT NULL DEFAULT 'generic'"), ("suppli
               ("variations", "collect", "TEXT NOT NULL DEFAULT ''"),
               ("variations", "collect_fields", "TEXT NOT NULL DEFAULT ''"),
               ("users", "picture", "TEXT NOT NULL DEFAULT ''"),
+              ("users", "tg_chat_id", "TEXT NOT NULL DEFAULT ''"),
               ("orders", "buyer_info", "TEXT NOT NULL DEFAULT ''")]
 
 
@@ -454,7 +459,7 @@ def _seed_settings(c):
         c.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO NOTHING", (k, v))
 
 
-SECRET_SETTINGS = ("imap_pass", "binance_api_key", "binance_api_secret", "agnes_api_key")
+SECRET_SETTINGS = ("tg_bot_token", "imap_pass", "binance_api_key", "binance_api_secret", "agnes_api_key")
 
 
 def get_settings(conn):

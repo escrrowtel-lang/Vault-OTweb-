@@ -743,6 +743,45 @@ class BuyerFields(unittest.TestCase):
         self.assertEqual(u["picture"], "https://lh3.googleusercontent.com/a/abc=s96-c")
 
 
+class TelegramAlerts(unittest.TestCase):
+    def test_alerts_go_to_owner_and_to_the_resellers_own_id(self):
+        import tgbot
+        sent = []
+
+        def fake(token, method, data=None, timeout=15):
+            if method == "sendMessage":
+                sent.append((str(data["chat_id"]), data["text"]))
+            if method == "getMe":
+                return {"username": "VaultAlertBot"}
+            return []
+        for k, v in (("tg_bot_token", "123456789:" + "A" * 35), ("tg_owner_id", "111111"), ("tg_enabled", "1")):
+            conn.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (k, v))
+        conn.execute("DELETE FROM tg_state")
+        st = db.get_settings(conn)
+        ok, msg = tgbot.check(conn, st, fake)
+        self.assertTrue(ok); self.assertIn("VaultAlertBot", msg)
+        self.assertEqual(tgbot.scan(conn, st, fake), 0)                      # first scan only sets "now": no old history is sent
+        rs = mk("tg-reseller@example.com"); conn.execute("UPDATE users SET is_support=1, tg_chat_id='222222', reseller_cut=20 WHERE id=?", (rs,))
+        cid = conn.execute("INSERT INTO categories(name) VALUES('TG')").lastrowid
+        pid = conn.execute("INSERT INTO products(category_id,name,mode,owner_id) VALUES(?,?,'manual',?)", (cid, "TG prod", rs)).lastrowid
+        vid = conn.execute("INSERT INTO variations(product_id,name,price,min_qty,max_qty,stock,collect_fields) VALUES(?,?,500,1,1,5,'email,password')", (pid, "1 Month")).lastrowid
+        u = mk("tg-buyer@example.com"); fund(u, "20")
+        sent.clear()
+        tgbot.scan(conn, st, fake)                                           # the new reseller product
+        self.assertTrue(any(c == "111111" and "Reseller listed" in t for c, t in sent))
+        sent.clear()
+        store.buy(conn, u, vid, 1, "", email="x@y.com", password="secretpw")
+        conn.execute("INSERT INTO payouts(owner_id,amount,note,status,created_at) VALUES(?,?,?,'requested',?)", (rs, 100, "upi@x", store.now()))
+        tgbot.scan(conn, st, fake)
+        to_owner = [t for c, t in sent if c == "111111"]; to_res = [t for c, t in sent if c == "222222"]
+        self.assertTrue(any("New order" in t and "Needs delivery" in t for t in to_owner))
+        self.assertTrue(any("Payout request" in t for t in to_owner))
+        self.assertTrue(any("on your product" in t for t in to_res))
+        self.assertFalse(any("secretpw" in t for _, t in sent))              # buyer passwords never go to Telegram
+        sent.clear()
+        self.assertEqual(tgbot.scan(conn, st, fake), 0)                      # nothing new -> nothing sent again
+
+
 class AutoPay(unittest.TestCase):
     BANK = ("Subject: Credited\nDear customer, Rs. 500.00 has been credited to your account "
             "via UPI. UPI Ref No 412345678901. Thank you.")

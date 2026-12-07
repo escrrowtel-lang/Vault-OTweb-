@@ -22,6 +22,7 @@ import autopay
 import aivideo
 import suppliers
 import fulfil
+import tgbot
 import store
 from db import ApiError, connect, tx, to_cents, get_settings
 
@@ -465,7 +466,10 @@ def _profile(conn, uid):
         "SELECT id,product_name,plan_name,qty,total,owner_earn,status,created_at FROM orders WHERE owner_id=? ORDER BY id DESC LIMIT 40", (uid,)).fetchall()]
     pays = [{"id": x["id"], "amount": x["amount"] / 100, "note": x["note"], "status": x["status"], "admin_note": x["admin_note"], "at": x["created_at"], "paid_at": x["paid_at"]}
             for x in conn.execute("SELECT id,amount,note,status,admin_note,created_at,paid_at FROM payouts WHERE owner_id=? ORDER BY id DESC LIMIT 50", (uid,)).fetchall()]
-    return {"user": {"id": u["id"], "email": u["email"], "name": u["name"], "cut": u["reseller_cut"], "share": 100 - u["reseller_cut"]},
+    tgrow = conn.execute("SELECT tg_chat_id FROM users WHERE id=?", (uid,)).fetchone()
+    tgb = conn.execute("SELECT v FROM tg_state WHERE k='bot'").fetchone()
+    return {"user": {"id": u["id"], "email": u["email"], "name": u["name"], "cut": u["reseller_cut"], "share": 100 - u["reseller_cut"],
+                     "tg": (tgrow["tg_chat_id"] if tgrow else ""), "tg_bot": (tgb["v"] if tgb else "")},
             "totals": _usd(store.reseller_total(conn, uid)), "products": prods, "sales": sales, "payouts": pays}
 
 
@@ -578,6 +582,28 @@ def quick_add(r):
             added += store.add_inventory(r.conn, vid, c[4])["added"]
     store.audit(r.conn, r.user["id"], "quick_add", "%s (%d plans, %d items)" % (name[:50], len(clean), added))
     return {"ok": True, "product_id": pid, "plans": len(clean), "items_added": added, "app": app["name"] if app else ""}
+
+
+@route("POST", "/api/staff/telegram", "staff")
+def staff_telegram(r):
+    """A support/reseller saves their own Telegram ID; it is only kept if the bot can really message it."""
+    if limited("tgid:%d" % r.user["id"], 8, 600):
+        raise ApiError(429, "Too many attempts. Please wait a few minutes")
+    cid = str(r.body.get("chat_id", "")).strip()
+    if cid:
+        if not tgbot.ID_RE.match(cid):
+            raise ApiError(400, "Telegram ID is a number. Open the bot, send /start and it tells you the number")
+        st = get_settings(r.conn)
+        token = (st.get("tg_bot_token") or "").strip()
+        if not token:
+            raise ApiError(400, "The store owner has not switched the Telegram bot on yet")
+        try:
+            tgbot.send(token, cid, "✅ Alerts are on for your Vault Store panel: you will get a message here for every new order on your products.")
+        except Exception:
+            raise ApiError(400, "Telegram could not message this ID. Open the bot, press Start, check the number, then save again")
+    r.conn.execute("UPDATE users SET tg_chat_id=? WHERE id=?", (cid, r.user["id"]))
+    store.audit(r.conn, r.user["id"], "telegram_id", "set" if cid else "removed")
+    return {"ok": True}
 
 
 @route("POST", "/api/staff/payout", "staff")
@@ -1167,6 +1193,12 @@ def adm_settings_set(r):
                     continue  # empty = keep the saved secret
                 if k in ("imap_host", "imap_user", "imap_pass", "binance_api_key", "binance_api_secret") and (len(v) > 300 or re.search(r"[\r\n\x00]", v)):
                     raise ApiError(400, "Invalid value for %s" % k)
+                if k == "tg_bot_token" and not tgbot.TOKEN_RE.match(v):
+                    raise ApiError(400, "That does not look like a Telegram bot token (from @BotFather, like 123456789:AA…)")
+                if k == "tg_owner_id" and v and not all(tgbot.ID_RE.match(x) for x in re.split(r"[\s,]+", v) if x):
+                    raise ApiError(400, "Telegram ID is a number (send /start to your bot to see it). Several IDs: separate with commas")
+                if k == "tg_enabled" and v not in ("0", "1"):
+                    raise ApiError(400, "tg_enabled must be 0 or 1")
                 if k in ("min_deposit", "max_deposit", "referral_reward"):
                     to_cents(v)
                 if k == "usd_inr_rate" and not re.match(r"^\d+(\.\d+)?$", v):
@@ -1193,6 +1225,12 @@ def adm_settings_set(r):
     out = {"ok": True}
     touched_mail = any(str(r.body.get(k, "")).strip() for k in ("imap_user", "imap_pass"))
     touched_bin = any(str(r.body.get(k, "")).strip() for k in ("binance_api_key", "binance_api_secret"))
+    touched_tg = any(str(r.body.get(k, "")).strip() for k in ("tg_bot_token", "tg_owner_id"))
+    if touched_tg:
+        with tx(r.conn):
+            r.conn.execute("INSERT INTO settings(key,value) VALUES('tg_enabled','1') ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+        out["telegram"] = dict(zip(("ok", "message"), tgbot.check(r.conn, get_settings(r.conn))))
+        tgbot.WAKE.set()
     if touched_mail or touched_bin:
         flags = {}
         if touched_mail:
@@ -1568,6 +1606,7 @@ def main():
         store.refresh_public(_p, PUBLIC_BUILD[_p], connect)
     autopay.start()
     fulfil.start()
+    tgbot.start()
     host, port = os.environ.get("HOST", "127.0.0.1"), int(os.environ.get("PORT", "8000"))
     srv = ThreadingHTTPServer((host, port), Handler)
     srv.daemon_threads = True

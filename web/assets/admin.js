@@ -234,12 +234,19 @@
     h += '<div class="card" style="margin-top:18px"><div class="orow"><h3>Payouts</h3>' + (adminView ? "" : '<button class="btn btn-primary btn-sm" id="reqpay">Request payout</button>') + "</div>" + (d.payouts.length ? '<div class="tbl"><table><tr><th>#</th><th>Amount</th><th>Pay to</th><th>Status</th><th>Note</th><th>Date</th></tr>' + d.payouts.map(function (x) {
       return "<tr><td>" + x.id + "</td><td>" + money(x.amount) + '</td><td class="wrapc">' + esc(x.note) + "</td><td>" + stBadge(x.status) + "</td><td>" + esc(x.admin_note || "") + "</td><td>" + dt(x.paid_at || x.at) + "</td></tr>";
     }).join("") + "</table></div>" : '<p class="muted">No payouts yet.</p>') + "</div>";
+    if (!adminView) {
+      h += '<div class="card" style="margin-top:18px"><h3>🔔 Telegram alerts</h3><p class="muted small">' + (d.user.tg_bot ? 'Open <b>@' + esc(d.user.tg_bot) + '</b> in Telegram, press Start, and it shows your Telegram ID. ' : "Ask the owner for the bot name. Open it in Telegram, press Start, and it shows your Telegram ID. ") +
+        "Paste the number here and you get a message for every new order on your products and when a payout is paid.</p>" +
+        '<div class="orow"><input id="tgid" class="search" inputmode="numeric" placeholder="Your Telegram ID" value="' + esc(d.user.tg || "") + '"><button class="btn btn-primary btn-sm" id="tgsave">Save</button></div></div>';
+    }
     return h;
   }
 
   views.profile = function (el) {
     return C.api("GET", "/api/staff/profile").then(function (d) {
       el.innerHTML = '<p class="muted" style="margin-bottom:14px">' + esc(d.user.email) + " · you earn " + d.user.share + "% of every sale of your products.</p>" + profileHtml(d, false);
+      var tgb = $("#tgsave", el);
+      if (tgb) tgb.onclick = function () { P("/api/staff/telegram", { chat_id: $("#tgid", el).value }).then(function () { ok("Telegram saved. Check your Telegram for the test message."); }); };
       var b = $("#reqpay", el);
       if (b) b.onclick = function () {
         C.formModal("Request payout", [{ k: "amount", label: "Amount in USD (max " + money(d.totals.balance) + ")", type: "number", step: "0.01", def: d.totals.balance }, { k: "note", label: "Where should we pay you? (UPI id, bank, wallet…)" }], {},
@@ -549,6 +556,9 @@
         { k: "support_whatsapp", label: "Support: WhatsApp number", help: "With country code, e.g. 919876543210. Leave empty to hide WhatsApp." },
         { k: "support_instagram", label: "Support: Instagram username", help: "Only the username. Leave empty to hide Instagram." },
         { k: "support_email", label: "Support: email address", help: "Leave empty to hide email." },
+        { k: "tg_bot_token", label: "Telegram alert bot: token", type: "password", secret: 1, help: "Make a bot with @BotFather and paste its token. Alerts switch on by themselves when you save. Leave empty to keep the saved one." },
+        { k: "tg_owner_id", label: "Telegram alert bot: your Telegram ID (owner)", help: "Open your bot, send /start, it replies with your number. Paste it here. Several owners: separate with commas. You get every new order, deposit, payout request and reseller product." },
+        { k: "tg_enabled", label: "Telegram alerts on", help: "1 = on, 0 = off." },
         { k: "binance_id", label: "Binance ID (Pay ID)" },
         { k: "binance_auto", label: "Binance auto-verify via API", help: "Switches on by itself when you save the API key + secret below. 1 = on, 0 = off." },
         { k: "binance_api_key", label: "Binance API key", type: "password", secret: 1, help: "Create a key with only Enable Reading ticked (no trading, no withdrawals). Leave empty to keep the saved one." },
@@ -563,7 +573,7 @@
       el.innerHTML = '<div class="card" id="apstat" style="margin-bottom:18px"><h3>Auto-payment status</h3><div class="skeleton" style="height:60px"></div></div><div class="card"><div class="orow"><h3>Settings</h3><button class="btn btn-primary btn-sm" id="es">Edit</button></div><div class="tbl"><table>' + F.map(function (f) { return "<tr><td>" + esc(f.label) + '</td><td class="mono wrapc">' + (f.secret ? (H[f.k] ? '<span class="badge b-in">' + esc(H[f.k]) + "</span>" : '<span class="muted">not set</span>') : f.type === "image" ? (s[f.k] ? '<img src="' + esc(s[f.k]) + '" alt="" style="height:64px;border-radius:8px;background:#fff;padding:3px">' : '<span class="muted">—</span>') : (esc(s[f.k]) || '<span class="muted">—</span>')) + "</td></tr>"; }).join("") + "</table></div></div>";
       $("#es", el).onclick = function () { C.formModal("Settings", F.map(function (f) { return f.secret ? Object.assign({}, f, { ph: H[f.k] ? H[f.k] + " (type to replace)" : "" }) : f; }), s, function (v) { return P("/api/admin/settings", v).then(function (r) {
         ok();
-        [r.mail, r.binance].forEach(function (t) { if (t) C.toast((t.ok ? "✓ " : "✗ ") + t.message, !t.ok); });
+        [r.mail, r.binance, r.telegram].forEach(function (t) { if (t) C.toast((t.ok ? "✓ " : "✗ ") + t.message, !t.ok); });
         reload();
       }); }); };
       autopayStatus($("#apstat", el));
