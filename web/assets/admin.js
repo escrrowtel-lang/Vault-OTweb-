@@ -2,7 +2,7 @@
 (function () {
   var C = window.Core, $ = C.$, esc = C.esc, money = C.usd;  // admin always works in USD
   var root = $("#adm");
-  var TABS = [["dash", "Dashboard"], ["deposits", "Deposits"], ["orders", "Orders"], ["catalog", "Catalog & inventory"], ["users", "Users"], ["coupons", "Coupons"], ["resellers", "Resellers"], ["suppliers", "Supplier API"], ["aivideo", "🎬 AI Video"], ["audit", "Activity"], ["settings", "Settings"]];
+  var TABS = [["dash", "Dashboard"], ["deposits", "Deposits"], ["orders", "Orders"], ["catalog", "Catalog & inventory"], ["users", "Users"], ["coupons", "Coupons"], ["resellers", "Resellers"], ["suppliers", "Supplier API"], ["notices", "🔔 Broadcast"], ["aivideo", "🎬 AI Video"], ["audit", "Activity"], ["settings", "Settings"]];
   var dt = function (ts) { return ts ? new Date(ts * 1000).toLocaleString() : ""; };
   var ok = function (m) { C.toast(m || "Saved"); };
   var P = function (path, body) { return C.api("POST", path, body); };
@@ -427,6 +427,29 @@
 
   /* ---------- activity log ---------- */
   /* ---------- AI video generator (Agnes AI). The API key stays on the server: this page only sees "saved ••••1234". ---------- */
+  views.notices = function (el) {
+    function draw() {
+      return C.api("GET", "/api/admin/notices").then(function (d) {
+        el.innerHTML = '<div class="card"><h3>🔔 Send a notification to all users</h3><p class="muted small">It shows on the bell in every logged-in user\'s header with a red badge until they open it. Kept for 30 days.</p>' +
+          '<label class="fld"><span>Title (max 80)</span><input id="nt" maxlength="80" placeholder="e.g. 🎉 Netflix price dropped!"></label>' +
+          '<label class="fld"><span>Message (optional, max 500)</span><textarea id="nb" rows="4" maxlength="500" placeholder="Short and useful: what changed and what to do"></textarea></label>' +
+          '<label class="fld"><span>Link (optional)</span><input id="nl" placeholder="plans.html  or  https://…"></label>' +
+          '<button class="btn btn-primary" id="nsend">Send to everyone</button></div>' +
+          '<div class="card" style="margin-top:18px"><h3>Sent</h3>' + (d.items.length ? '<div class="tbl"><table><tr><th>Date</th><th>Title</th><th>Message</th><th></th></tr>' + d.items.map(function (n) {
+            return "<tr><td>" + dt(n.at) + "</td><td>" + esc(n.title) + '</td><td class="wrapc">' + esc(n.body) + (n.link ? ' <span class="muted">→ ' + esc(n.link) + "</span>" : "") + '</td><td><button class="btn btn-sm" data-del="' + n.id + '">Delete</button></td></tr>';
+          }).join("") + "</table></div>" : '<p class="muted">Nothing sent yet.</p>') + "</div>";
+        $("#nsend", el).onclick = function () {
+          var t = $("#nt", el).value.trim();
+          if (!t) return C.toast("Write a title", true);
+          if (!confirm("Send this to ALL users?")) return;
+          P("/api/admin/notice", { title: t, body: $("#nb", el).value, link: $("#nl", el).value }).then(function () { ok("Sent"); draw(); });
+        };
+        el.querySelectorAll("[data-del]").forEach(function (b) { b.onclick = function () { P("/api/admin/notice/delete", { id: +b.dataset.del }).then(draw); }; });
+      });
+    }
+    return draw();
+  };
+
   views.aivideo = function (el) {
     var G = "/api/admin/aivideo", timers = [];
     var stop = function () { timers.forEach(clearInterval); timers = []; };

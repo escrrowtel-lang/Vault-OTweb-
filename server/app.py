@@ -276,6 +276,56 @@ def api_me(r):
     return {"user": _user_json(r.user) if r.user else None}
 
 
+# ============================================================ NOTICES (the bell)
+NOTICE_DAYS = 30
+
+
+def _notice_list(conn, user):
+    since = store.now() - NOTICE_DAYS * 86400
+    rows = conn.execute("SELECT id,title,body,link,created_at FROM notices WHERE created_at>? AND user_id IN (0,?) ORDER BY id DESC LIMIT 20", (since, user["id"])).fetchall()
+    seen = user["notice_seen"] if "notice_seen" in user.keys() else 0
+    items = [{"id": n["id"], "title": n["title"], "body": n["body"], "link": n["link"], "at": n["created_at"], "new": n["id"] > seen} for n in rows]
+    return {"items": items, "unread": sum(1 for i in items if i["new"])}
+
+
+@route("GET", "/api/notices", "user")
+def api_notices(r):
+    return _notice_list(r.conn, r.user)
+
+
+@route("POST", "/api/notices/read", "user")
+def api_notices_read(r):
+    m = r.conn.execute("SELECT COALESCE(MAX(id),0) m FROM notices").fetchone()["m"]
+    r.conn.execute("UPDATE users SET notice_seen=? WHERE id=?", (m, r.user["id"]))
+    return {"ok": True}
+
+
+@route("GET", "/api/admin/notices", "admin")
+def admin_notices(r):
+    return {"items": [{"id": n["id"], "title": n["title"], "body": n["body"], "link": n["link"], "at": n["created_at"]}
+                      for n in r.conn.execute("SELECT * FROM notices WHERE user_id=0 ORDER BY id DESC LIMIT 50").fetchall()]}
+
+
+@route("POST", "/api/admin/notice", "admin")
+def admin_notice_add(r):
+    title = " ".join(str(r.body.get("title", "")).split())[:80]
+    body = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(r.body.get("body", ""))).strip()[:500]
+    link = str(r.body.get("link", "")).strip()[:200]
+    if not title:
+        raise ApiError(400, "Write a short title")
+    if link and not re.match(r"^(https://[^\s]+|[a-z0-9-]+\.html(#[\w-]+)?)$", link):
+        raise ApiError(400, "Link must start with https:// or be a page like plans.html")
+    cur = r.conn.execute("INSERT INTO notices(title,body,link,created_at) VALUES(?,?,?,?)", (title, body, link, store.now()))
+    store.audit(r.conn, r.user["id"], "broadcast", title)
+    return {"ok": True, "id": cur.lastrowid}
+
+
+@route("POST", "/api/admin/notice/delete", "admin")
+def admin_notice_del(r):
+    r.conn.execute("DELETE FROM notices WHERE id=?", (_int(r.body.get("id")),))
+    return {"ok": True}
+
+
 # ============================================================ CUSTOMER
 @route("POST", "/api/profile")
 def api_profile(r):

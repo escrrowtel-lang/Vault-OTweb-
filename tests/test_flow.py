@@ -210,6 +210,33 @@ class Http(unittest.TestCase):
         self.assertEqual(self.call("POST", "/api/admin/app/delete", {"id": aid}, opener=sup)[0], 403)
         self.assertTrue(self.call("GET", "/api/me", opener=sup)[1]["user"]["is_support"])
 
+    def test_bell_broadcast_and_unread(self):
+        store.create_user(conn, "bellboss@example.com", "password123", is_admin=1)
+        mk("belluser@example.com")
+        adm = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+        usr = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
+        app._hits.clear()
+        self.call("POST", "/api/auth/login", {"email": "bellboss@example.com", "password": "password123"}, opener=adm)
+        self.call("POST", "/api/auth/login", {"email": "belluser@example.com", "password": "password123"}, opener=usr)
+        self.assertEqual(self.call("POST", "/api/admin/notice", {"title": "x"}, opener=usr)[0], 403)      # users cannot broadcast
+        self.assertEqual(self.call("POST", "/api/admin/notice", {"title": "x", "link": "javascript:alert(1)"}, opener=adm)[0], 400)
+        self.assertEqual(self.call("POST", "/api/admin/notice", {"title": ""}, opener=adm)[0], 400)
+        self.assertEqual(self.call("POST", "/api/admin/notice", {"title": "Sale on Netflix", "body": "50% off today", "link": "plans.html"}, opener=adm)[0], 200)
+        st, d = self.call("GET", "/api/notices", opener=usr)
+        self.assertEqual((st, d["unread"], d["items"][0]["title"]), (200, 1, "Sale on Netflix"))
+        self.call("POST", "/api/notices/read", {}, opener=usr)
+        self.assertEqual(self.call("GET", "/api/notices", opener=usr)[1]["unread"], 0)
+        self.call("POST", "/api/admin/notice", {"title": "Second"}, opener=adm)
+        self.assertEqual(self.call("GET", "/api/notices", opener=usr)[1]["unread"], 1)
+        self.assertIn(self.call("GET", "/api/notices", opener=self.op)[0], (401, 403))                      # visitors get nothing
+        uid = conn.execute("SELECT id FROM users WHERE email='belluser@example.com'").fetchone()["id"]
+        d = conn.execute("INSERT INTO deposits(user_id,method,amount,reference,status,created_at) VALUES(?,?,?,?,'pending',?)", (uid, "upi", 300, "BELL%d" % time.time_ns(), store.now())).lastrowid
+        store.decide_deposit(conn, d, "approve")
+        items = self.call("GET", "/api/notices", opener=usr)[1]["items"]
+        self.assertTrue(any("$3.00 added" in i["title"] and i["new"] for i in items))                       # private wallet-credit message
+        other = self.call("GET", "/api/notices", opener=adm)[1]["items"]
+        self.assertFalse(any("added to your wallet" in i["title"] for i in other))                          # ...seen only by that user
+
     def test_ai_video_generator(self):
         import aivideo
         store.create_user(conn, "aivboss@example.com", "password123", is_admin=1)

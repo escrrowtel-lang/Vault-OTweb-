@@ -232,6 +232,14 @@ CREATE TABLE IF NOT EXISTS payouts(
   paid_at INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS payouts_owner ON payouts(owner_id, id);
+CREATE TABLE IF NOT EXISTS notices(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  link TEXT NOT NULL DEFAULT '',
+  user_id INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS tg_state(k TEXT PRIMARY KEY, v TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS ai_videos(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -401,6 +409,8 @@ MIGRATIONS = [("suppliers", "kind", "TEXT NOT NULL DEFAULT 'generic'"), ("suppli
               ("variations", "collect_fields", "TEXT NOT NULL DEFAULT ''"),
               ("users", "picture", "TEXT NOT NULL DEFAULT ''"),
               ("users", "tg_chat_id", "TEXT NOT NULL DEFAULT ''"),
+              ("users", "notice_seen", "INTEGER NOT NULL DEFAULT 0"),
+              ("notices", "user_id", "INTEGER NOT NULL DEFAULT 0"),
               ("orders", "buyer_info", "TEXT NOT NULL DEFAULT ''")]
 
 

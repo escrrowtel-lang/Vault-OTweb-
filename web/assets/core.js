@@ -239,7 +239,7 @@
   var nav = [["plans.html", "Shop"], ["how-it-works.html", "How it works"], ["faq.html", "FAQ"], ["support.html", "Support"]];
   function profileMenu(u) {
     var nm = (u.name || u.email || "?").trim(), ini = nm.charAt(0).toUpperCase();
-    return '<div class="pm"><a class="wchip" href="account.html#wallet" title="Wallet balance"><span>Wallet</span> <b>' + money(u.balance) + '</b></a>' +
+    return '<div class="pm"><div class="bellw"><button class="bell" id="bellBtn" type="button" aria-label="Notifications" aria-haspopup="true">🔔<i class="bdg" id="bellN" hidden></i></button><div class="bell-menu" id="bellMenu" hidden></div></div><a class="wchip" href="account.html#wallet" title="Wallet balance"><span>Wallet</span> <b>' + money(u.balance) + '</b></a>' +
       '<button class="avatar" id="pmBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Profile menu">' + avatarInner(u, ini) + '</button>' +
       '<div class="pm-menu" id="pmMenu" hidden><div class="pm-head"><span class="avatar big">' + avatarInner(u, ini) + '</span><div><b>' + esc(u.name || "Your account") + '</b><small>' + esc(u.email || "") + '</small></div></div>' +
       '<div class="pm-wal"><div><small>Wallet balance</small><b>' + money(u.balance) + '</b></div><a class="btn btn-primary btn-sm" href="account.html#wallet">Add funds</a></div>' +
@@ -253,6 +253,27 @@
       var on = x[0].split("#")[0] === here && x[0] !== "#search" && !(x[2] === "Wallet" || /^[$₹]/.test(x[2]));
       return '<a href="' + x[0] + '"' + (x[0] === "#search" ? ' data-qs="1"' : "") + (on ? ' class="on"' : "") + "><i>" + x[1] + "</i><span>" + esc(x[2]) + "</span></a>";
     }).join("") + "</nav>";
+  }
+  function initBell() {
+    var btn = $("#bellBtn"), menu = $("#bellMenu"), badge = $("#bellN"), last = null;
+    function draw(d) {
+      last = d;
+      badge.hidden = !d.unread; badge.textContent = d.unread > 9 ? "9+" : d.unread;
+      menu.innerHTML = '<div class="bell-h">Notifications</div>' + (d.items.length ? d.items.map(function (n) {
+        var inner = "<b>" + esc(n.title) + "</b>" + (n.body ? "<p>" + esc(n.body) + "</p>" : "") + "<small>" + new Date(n.at * 1000).toLocaleDateString() + "</small>";
+        var cls = "bell-i" + (n.new ? " new" : "");
+        return n.link ? '<a class="' + cls + '" href="' + esc(n.link) + '"' + (/^https:/.test(n.link) ? ' target="_blank" rel="noopener noreferrer"' : "") + ">" + inner + "</a>" : '<div class="' + cls + '">' + inner + "</div>";
+      }).join("") : '<div class="bell-e">Nothing new yet.</div>');
+    }
+    function load() { if (document.hidden) return; api("GET", "/api/notices").then(draw).catch(function () {}); }
+    btn.onclick = function (e) {
+      e.stopPropagation();
+      var open = menu.hidden; menu.hidden = !open;
+      if (open && last && last.unread) { api("POST", "/api/notices/read", {}).then(function () { badge.hidden = true; }); }
+    };
+    document.addEventListener("click", function (e) { if (!menu.hidden && !e.target.closest(".bellw")) menu.hidden = true; });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") menu.hidden = true; });
+    load(); setInterval(load, 90000);
   }
   function renderHeader(user) {
     loggedIn = !!user;
@@ -268,6 +289,7 @@
       document.addEventListener("keydown", function (e) { if (e.key === "Escape") pmenu.hidden = true; });
       $("#pmOut").onclick = function () { api("POST", "/api/auth/logout", {}).then(function () { location.href = "index.html"; }); };
     }
+    if (user && $("#bellBtn")) initBell();
     document.querySelectorAll("[data-auth]").forEach(function (n) { n.hidden = (n.getAttribute("data-auth") === "in") !== !!user; });
     if (user) {
       var first = String(user.name || user.email || "").split(/[\s@]/)[0];
