@@ -39,7 +39,7 @@
     var media = p.image ? '<img src="' + esc(p.image) + '" alt="" loading="lazy">' : C.icon(p, 84);
     return '<button class="card pcard" data-p="' + p.id + '"><div class="pmedia' + (p.image ? " has-img" : "") + '"><span class="heart' + (isFav(p.id) ? " on" : "") + '" data-fav="' + p.id + '" role="button" tabindex="0" aria-label="Save to favourites" aria-pressed="' + isFav(p.id) + '">♥</span>' + media + "</div>" +
       '<div class="tags">' + tags(p) + "</div>" +
-      '<div class="pmeta"><span class="stock ' + st[0] + '"><i></i>' + st[1] + "</span><span>" + esc(p.app_name || cat.name) + "</span></div>" +
+      '<div class="pmeta"><span class="stock ' + st[0] + '"><i></i>' + st[1] + "</span><span>" + esc(p.app_name || "Subscription") + "</span></div>" +
       '<div class="pname">' + esc(p.name) + "</div>" +
       '<div class="pdesc">' + esc((p.description || "").replace(/\s+/g, " ").slice(0, 140)) + "</div>" +
       '<div class="pfoot"><div class="pprice"><small>' + (p.variations.length > 1 ? "From" : "Your price") + "</small><b>" + money(fromPrice(p)) + '</b></div><span class="btn ' + (dead ? "btn-ghost" : "btn-primary") + ' btn-sm">' + (dead ? "View details" : st[1] === "Pre-order" ? "Pre-order" : "Buy now") + "</span></div></button>";
@@ -88,7 +88,7 @@
     var f = find(pid); if (!f) return;
     var p = f[0], cat = f[1], sel = null, pct = 0;
     var vs = p.variations;
-    var m = C.modal('<div class="mhead">' + C.icon(p, 64) + '<div><div class="cat-name">' + esc(p.app_name ? p.app_name + " · " + cat.name : cat.name) + "</div><h3>" + esc(p.name) + "</h3></div></div>" +
+    var m = C.modal('<div class="mhead">' + C.icon(p, 64) + '<div><div class="cat-name">' + esc(p.app_name || "Subscription") + "</div><h3>" + esc(p.name) + "</h3></div></div>" +
       (p.description ? '<div class="desc">' + esc(p.description) + "</div>" : "") +
       '<div class="vlist">' + vs.map(function (v) {
         var dead = v.stock === 0 && !v.prebook;
@@ -193,7 +193,7 @@
         tabs.querySelectorAll("button").forEach(function (x) { x.classList.toggle("on", x === b); });
         $("#pv-rows").hidden = b.dataset.t !== "cat"; $("#pv-ord").hidden = b.dataset.t !== "ord"; }; }
       var mq = $("#mq");
-      if (mq && d.length) { var w = d.map(function (c) { return "<span>" + esc(c.name) + "</span>"; }).join("<em>✦</em>"); mq.innerHTML = '<div class="mq-in">' + w + "<em>✦</em>" + w + "<em>✦</em>" + "</div>"; }
+      var mqn = liveApps().map(function (a) { return a.name; }); if (mq && mqn.length) { var w = mqn.map(function (n) { return "<span>" + esc(n) + "</span>"; }).join("<em>✦</em>"); mq.innerHTML = '<div class="mq-in">' + w + "<em>✦</em>" + w + "<em>✦</em>" + "</div>"; }
       var rows = $("#pv-rows"), stats = $("#stats");
       if (rows) {
         var ins = [], nProd = 0, nIn = 0, low = null;
@@ -204,9 +204,9 @@
         }); });
         rows.innerHTML = ins.slice(0, 4).map(function (x) {
           var p = x[0], tot = 0; p.variations.forEach(function (v) { tot += v.stock; });
-          return '<a class="pv-row" href="plans.html?cat=' + x[1].id + '"><span class="pv-ic">' + esc((p.name || "?").charAt(0).toUpperCase()) + "</span><span class=\"pv-t\"><b>" + esc(p.name) + "</b><small>" + esc(x[1].name) + " · " + (p.mode === "auto" ? "Instant delivery" : "Delivered by our team") + '</small></span><span class="pv-p">' + (p.variations.length > 1 ? "From " : "") + money(fromPrice(p)) + '</span><span class="stock ok"><i></i>In stock</span></a>';
+          return '<a class="pv-row" href="plans.html"><span class="pv-ic">' + esc((p.name || "?").charAt(0).toUpperCase()) + "</span><span class=\"pv-t\"><b>" + esc(p.name) + "</b><small>" + esc(x[0].app_name || "Subscription") + " · " + (p.mode === "auto" ? "Instant delivery" : "Delivered by our team") + '</small></span><span class="pv-p">' + (p.variations.length > 1 ? "From " : "") + money(fromPrice(p)) + '</span><span class="stock ok"><i></i>In stock</span></a>';
         }).join("") || '<div class="empty">Plans will appear here as soon as stock is added.</div>';
-        if (stats) stats.innerHTML = [[d.length, "Categories"], [nProd, "Products"], [nIn, "In stock now"], [low === null ? "-" : money(low), "Starting from"]].map(function (x) {
+        if (stats) stats.innerHTML = [[liveApps().length, "Apps"], [nProd, "Products"], [nIn, "In stock now"], [low === null ? "-" : money(low), "Starting from"]].map(function (x) {
           return '<div class="stat"><b>' + x[0] + "</b><span>" + x[1] + "</span></div>";
         }).join("");
       }

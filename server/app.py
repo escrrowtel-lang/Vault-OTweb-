@@ -276,6 +276,20 @@ def api_me(r):
     return {"user": _user_json(r.user) if r.user else None}
 
 
+def _keep_category(conn, product_id):
+    """Editing a product must not move it: reuse its current group (new products get the default one)."""
+    row = conn.execute("SELECT category_id FROM products WHERE id=?", (_int(product_id),)).fetchone() if product_id else None
+    return row["category_id"] if row else _default_category(conn)
+
+
+def _default_category(conn):
+    """Categories are no longer shown to anyone: products simply sit in one hidden default group (apps and plans are what people use)."""
+    row = conn.execute("SELECT id FROM categories ORDER BY position,id LIMIT 1").fetchone()
+    if row:
+        return row["id"]
+    return conn.execute("INSERT INTO categories(name,emoji,position,active,image) VALUES('General','',0,1,'')").lastrowid
+
+
 # ============================================================ NOTICES (the bell)
 NOTICE_DAYS = 30
 
@@ -456,6 +470,7 @@ def adm_product_desc(r):
 
 @route("GET", "/api/admin/catalog", "staff")
 def adm_catalog(r):
+    _default_category(r.conn)
     inv = store.stock_map(r.conn)
     prods = store._group(r.conn.execute("SELECT id,category_id,name,image,glyph,color,mode,quick_drop,position,active,app_id,pinned,owner_id,substr(description,1,180) AS description FROM products ORDER BY position,id").fetchall(), "category_id")
     vars_ = store._group(r.conn.execute("SELECT * FROM variations ORDER BY position,id").fetchall(), "product_id")
@@ -538,8 +553,9 @@ def staff_meta(r):
 def staff_product(r):
     if not r.user["is_support"]:
         raise ApiError(403, "Support access required")
-    cat, name = r.need("category_id", "name")
+    name, = r.need("name")
     b = r.body
+    cat = _int(b.get("category_id")) or _keep_category(r.conn, b.get("id"))
     app_id = _int(b.get("app_id"))
     if app_id and not r.conn.execute("SELECT 1 FROM apps WHERE id=?", (app_id,)).fetchone():
         raise ApiError(404, "App not found")
@@ -603,10 +619,7 @@ def quick_add(r):
     cat = _int(b.get("category_id"))
     if not cat:  # not asked: reuse the category the app's other products sit in, else the first one
         row = r.conn.execute("SELECT category_id FROM products WHERE app_id=? AND category_id IN (SELECT id FROM categories) LIMIT 1", (app_id,)).fetchone() if app_id else None
-        row = row or r.conn.execute("SELECT id AS category_id FROM categories ORDER BY position,id LIMIT 1").fetchone()
-        if not row:
-            raise ApiError(400, "Create a category first")
-        cat = row["category_id"]
+        cat = row["category_id"] if row else _default_category(r.conn)
     elif not r.conn.execute("SELECT 1 FROM categories WHERE id=?", (cat,)).fetchone():
         raise ApiError(404, "Category not found")
     clean = []
@@ -825,8 +838,9 @@ def adm_apps_clean(r):
 
 @route("POST", "/api/admin/product", "admin")
 def adm_product(r):
-    cat, name = r.need("category_id", "name")
+    name, = r.need("name")
     b = r.body
+    cat = _int(b.get("category_id")) or _keep_category(r.conn, b.get("id"))
     mode = b.get("mode", "auto")
     if mode not in ("auto", "manual"):
         raise ApiError(400, "Invalid mode")

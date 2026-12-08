@@ -91,7 +91,7 @@
   views.catalog = function (el) {
     return C.api("GET", "/api/admin/catalog").then(function (d) {
       var cats = d.categories, apps = d.apps || [];
-      var h = '<div class="bar"><button class="btn btn-primary btn-sm" data-a="newcat">+ Category</button> <button class="btn btn-primary btn-sm" data-a="newapp">+ App</button> <button class="btn btn-primary btn-sm" data-a="quickadd">⚡ Quick add product</button> <button class="btn btn-ghost btn-sm" data-a="seedapps">Add popular apps (logos included)</button> <button class="btn btn-ghost btn-sm" data-a="autoapps">Put products into their apps</button> <button class="btn btn-ghost btn-sm" data-a="cleanapps">Remove empty apps</button></div>';
+      var h = '<div class="bar"><button class="btn btn-primary btn-sm" data-a="newapp">+ App</button> <button class="btn btn-primary btn-sm" data-a="quickadd">⚡ Quick add product</button> <button class="btn btn-ghost btn-sm" data-a="seedapps">Add popular apps (logos included)</button> <button class="btn btn-ghost btn-sm" data-a="autoapps">Put products into their apps</button> <button class="btn btn-ghost btn-sm" data-a="cleanapps">Remove empty apps</button></div>';
       h += '<div class="card" style="margin-bottom:18px"><div class="orow"><h3>Apps</h3></div><p class="muted small">An app (Netflix, Spotify…) has ONE logo. Pick the app inside a product and that logo + name shows on the product everywhere, in categories too.</p>' +
         (apps.length ? '<div class="grid g-cats" style="margin-top:12px">' + apps.map(function (a) {
           return '<div class="card" style="padding:14px"><div class="mhead" style="margin:0">' + C.icon({ image: a.image, name: a.name, glyph: "mono" }, 44) + "<div><b>" + esc(a.name) + "</b>" + (a.pinned ? ' <span class="badge b-in">pinned</span>' : "") + (a.active ? "" : ' <span class="badge b-out">hidden</span>') +
@@ -119,7 +119,6 @@
       var catF = [{ k: "name", label: "Name" }, { k: "image", label: "Category image (used for every product in it that has no own image)", type: "image" }, { k: "position", label: "Sort order (lowest first)", type: "number", def: 0 }, { k: "active", label: "Visible", type: "checkbox", def: 1 }];
       var appF = [{ k: "name", label: "App name (e.g. Netflix)" }, { k: "image", label: "App logo (one image, shown on all its products)", type: "image" }, { k: "pinned", label: "Pin to top (shown first to customers)", type: "checkbox" }, { k: "position", label: "Sort order (lowest first)", type: "number", def: 0 }, { k: "active", label: "Visible", type: "checkbox", def: 1 }];
       var prodF = [
-        { k: "category_id", label: "Category", type: "select", options: cats.map(function (c) { return [c.id, c.name]; }) },
         { k: "app_id", label: "App (optional: its logo and name will show on this product)", type: "select", options: [[0, "— no app —"]].concat(apps.map(function (a) { return [a.id, a.name]; })), def: 0 },
         { k: "name", label: "Product name" }, { k: "description", label: "Description (activation steps etc.)", type: "textarea", rows: 5 },
         { k: "mode", label: "Delivery mode", type: "select", options: [["auto", "AUTO (instant, from inventory)"], ["manual", "MANUAL (delivered by an admin)"]] },
@@ -196,7 +195,7 @@
         '<div class="fld"><span>Ask the buyer for, at checkout (tick any)</span>' + C.checksHtml("pco") + '</div>' +
         '<label class="fld"><span>Inventory for this plan (one per line: account, link or code)</span><textarea class="pit" rows="3" placeholder="email:password"></textarea></label><button type="button" class="btn btn-ghost btn-sm qa-rm">Remove plan</button></div>';
       var m = C.modal('<h3>⚡ Quick add product</h3><form class="form" id="qaf"><label class="fld"><span>App (the logo + name will show on this product)</span><select name="app_id">' + appOpts + '</select></label>' +
-        '<label class="fld"><span>Category</span><select name="category_id">' + catOpts + '</select></label><label class="fld"><span>Product name</span><input name="name" required></label>' +
+        '<label class="fld"><span>Product name</span><input name="name" required></label>' +
         '<label class="fld"><span>Description (your own words: how to activate, warranty…)</span><textarea name="description" rows="4"></textarea></label>' +
         '<div id="qap">' + planRow + '</div><button type="button" class="btn btn-ghost btn-sm" id="qaadd" style="margin-top:10px">+ Add another plan</button><br><br><button class="btn btn-primary" type="submit">Create product</button></form>', { wide: true });
       var f = $("#qaf", m.el);
@@ -208,7 +207,7 @@
           return { name: $(".pn", r).value, price: $(".pp", r).value, min_qty: $(".pmin", r).value, max_qty: $(".pmax", r).value, items: $(".pit", r).value, collect: C.checksValue($(".pco", r)) };
         });
         C.busy($("button[type=submit]", f), function () {
-          return P("/api/staff/quickadd", { app_id: parseInt(f.elements.app_id.value, 10), category_id: parseInt(f.elements.category_id.value, 10), name: f.elements.name.value, description: f.elements.description.value, plans: plans }).then(function (r) {
+          return P("/api/staff/quickadd", { app_id: parseInt(f.elements.app_id.value, 10), name: f.elements.name.value, description: f.elements.description.value, plans: plans }).then(function (r) {
             m.close(); C.toast("Created: " + r.plans + " plan(s), " + r.items_added + " item(s) added" + (r.app ? " in " + r.app : "")); (done || reload)();
           });
         });
@@ -274,7 +273,7 @@
       });
       if (!ids.length) h += '<div class="empty">You have no products yet. Click “+ Product”.</div>';
       el.innerHTML = h;
-      var prodF = [{ k: "category_id", label: "Category", type: "select", options: meta.categories.map(function (c) { return [c.id, c.name]; }) },
+      var prodF = [
         { k: "app_id", label: "App (optional)", type: "select", options: [[0, "— no app —"]].concat(meta.apps.map(function (a) { return [a.id, a.name]; })), def: 0 },
         { k: "name", label: "Product name" }, { k: "description", label: "Description (activation steps etc.)", type: "textarea", rows: 5 },
         { k: "image", label: "Image (optional)", type: "image" }, { k: "active", label: "Visible", type: "checkbox", def: 1 }];

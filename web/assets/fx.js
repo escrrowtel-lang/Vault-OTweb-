@@ -72,7 +72,7 @@
   function openSearch() {
     if (document.querySelector(".qs") || !window.Core) return;
     var o = document.createElement("div"); o.className = "qs";
-    o.innerHTML = '<div class="qs-box" role="dialog" aria-label="Quick search"><input id="qs-i" type="search" placeholder="Search products and categories…  (Esc to close)" autocomplete="off"><div id="qs-r" class="qs-r"></div><div class="qs-f"><span>↑↓ to move</span><span>Enter to open</span><span>Esc to close</span></div></div>';
+    o.innerHTML = '<div class="qs-box" role="dialog" aria-label="Quick search"><input id="qs-i" type="search" placeholder="Search apps and plans…  (Esc to close)" autocomplete="off"><div id="qs-r" class="qs-r"></div><div class="qs-f"><span>↑↓ to move</span><span>Enter to open</span><span>Esc to close</span></div></div>';
     document.body.appendChild(o);
     var inp = o.querySelector("#qs-i"), res = o.querySelector("#qs-r"), items = [], sel = 0;
     var close = function () { o.remove(); document.removeEventListener("keydown", key, true); };
