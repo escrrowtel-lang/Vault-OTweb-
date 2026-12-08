@@ -254,16 +254,24 @@
       return '<a href="' + x[0] + '"' + (x[0] === "#search" ? ' data-qs="1"' : "") + (on ? ' class="on"' : "") + "><i>" + x[1] + "</i><span>" + esc(x[2]) + "</span></a>";
     }).join("") + "</nav>";
   }
+  function ago(t) {
+    var d = Math.max(0, Math.floor(Date.now() / 1000) - t);
+    if (d < 90) return "just now";
+    if (d < 3600) return Math.floor(d / 60) + " min ago";
+    if (d < 86400) return Math.floor(d / 3600) + " h ago";
+    return Math.floor(d / 86400) + " d ago";
+  }
   function initBell() {
     var btn = $("#bellBtn"), menu = $("#bellMenu"), badge = $("#bellN"), last = null;
     function draw(d) {
       last = d;
       badge.hidden = !d.unread; badge.textContent = d.unread > 9 ? "9+" : d.unread;
-      menu.innerHTML = '<div class="bell-h">Notifications</div>' + (d.items.length ? d.items.map(function (n) {
-        var inner = "<b>" + esc(n.title) + "</b>" + (n.body ? "<p>" + esc(n.body) + "</p>" : "") + "<small>" + new Date(n.at * 1000).toLocaleDateString() + "</small>";
+      menu.innerHTML = '<div class="bell-h">Notifications' + (d.unread ? "<small>" + d.unread + " new</small>" : "") + "</div>" + (d.items.length ? d.items.map(function (n) {
+        var m = /^(\p{Extended_Pictographic}\uFE0F?)\s*/u.exec(n.title), ic = m ? m[1] : "🔔", tt = m ? n.title.slice(m[0].length) : n.title;
+        var inner = '<span class="bi">' + ic + '</span><span class="bt"><b>' + esc(tt) + "</b>" + (n.body ? "<p>" + esc(n.body) + "</p>" : "") + "<small>" + ago(n.at) + "</small></span>";
         var cls = "bell-i" + (n.new ? " new" : "");
         return n.link ? '<a class="' + cls + '" href="' + esc(n.link) + '"' + (/^https:/.test(n.link) ? ' target="_blank" rel="noopener noreferrer"' : "") + ">" + inner + "</a>" : '<div class="' + cls + '">' + inner + "</div>";
-      }).join("") : '<div class="bell-e">Nothing new yet.</div>');
+      }).join("") : '<div class="bell-e">🔔<br>Nothing new yet.</div>');
     }
     function load() { if (document.hidden) return; api("GET", "/api/notices").then(draw).catch(function () {}); }
     btn.onclick = function (e) {
@@ -289,7 +297,11 @@
       document.addEventListener("keydown", function (e) { if (e.key === "Escape") pmenu.hidden = true; });
       $("#pmOut").onclick = function () { api("POST", "/api/auth/logout", {}).then(function () { location.href = "index.html"; }); };
     }
-    if (user && $("#bellBtn")) initBell();
+    if (user && $("#bellBtn")) {
+      var bw = document.querySelector(".bellw"), bwrap = document.querySelector(".nav .wrap"), bg = $("#burger");
+      if (bw && bwrap && bg) bwrap.insertBefore(bw, bg);   // the bell stays in the header on phones, next to the menu button
+      initBell();
+    }
     document.querySelectorAll("[data-auth]").forEach(function (n) { n.hidden = (n.getAttribute("data-auth") === "in") !== !!user; });
     if (user) {
       var first = String(user.name || user.email || "").split(/[\s@]/)[0];
