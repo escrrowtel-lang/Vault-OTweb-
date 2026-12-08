@@ -847,11 +847,14 @@ html.intro-pending body>*:not(.intro){visibility:hidden}
 .bell:hover{border-color:var(--blue)}
 .bdg{position:absolute;top:-3px;right:-3px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:linear-gradient(135deg,#ff5f6d,#e5484d);color:#fff;font:800 11px/18px "VaultSans",Roboto,Arial,sans-serif;font-style:normal;text-align:center;box-shadow:0 0 0 2px var(--surface-solid)}
 .bell-menu{position:absolute;right:0;top:50px;width:min(360px,88vw);max-height:72vh;overflow:auto;background:var(--surface-solid);color:var(--ink);border:1px solid var(--line);border-radius:20px;box-shadow:0 24px 60px -18px rgba(0,0,0,.6);z-index:90}
-.bell-h{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;font-weight:800;font-size:15px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--surface-solid);z-index:1}
-.bell-h small{font-weight:600;color:var(--ink-3);font-size:12px}
-.bell-i{display:flex;gap:12px;align-items:flex-start;padding:13px 16px;border-bottom:1px solid var(--line);text-decoration:none;color:var(--ink);position:relative}
+.bell-h{display:flex;justify-content:space-between;align-items:center;padding:16px 18px;font-weight:800;font-size:16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:linear-gradient(135deg,rgba(56,189,248,.16),rgba(99,102,241,.16)),var(--surface-solid);z-index:1}
+.bell-h small{font-weight:700;color:#fff;font-size:11.5px;padding:3px 10px;border-radius:999px;background:linear-gradient(135deg,#0ea5e9,#6366f1)}
+.bell-i{display:flex;gap:13px;align-items:flex-start;padding:15px 18px;border-bottom:1px solid var(--line);text-decoration:none;color:var(--ink);position:relative}
 .bell-i:last-child{border-bottom:0}
-.bell-i .bi{flex:none;width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-size:18px;background:linear-gradient(135deg,rgba(56,189,248,.22),rgba(99,102,241,.22))}
+.bell-i .bi{flex:none;width:42px;height:42px;border-radius:14px;display:grid;place-items:center;font-size:20px;background:linear-gradient(135deg,rgba(56,189,248,.22),rgba(99,102,241,.22));box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+.bell-i .bi.k-wal{background:linear-gradient(135deg,rgba(34,197,94,.28),rgba(16,185,129,.16))}
+.bell-i .bi.k-ord{background:linear-gradient(135deg,rgba(59,130,246,.3),rgba(14,165,233,.16))}
+.bell-i .bi.k-off{background:linear-gradient(135deg,rgba(245,158,11,.3),rgba(236,72,153,.18))}
 .bell-i .bt{min-width:0}
 .bell-i b{display:block;font-size:14px;line-height:1.3;color:var(--ink)}
 .bell-i p{margin:3px 0 0;white-space:pre-line;color:var(--ink-2);font-size:13px;line-height:1.45}
@@ -859,7 +862,11 @@ html.intro-pending body>*:not(.intro){visibility:hidden}
 .bell-i.new{background:rgba(59,130,246,.12)}
 .bell-i.new::after{content:"";position:absolute;right:14px;top:16px;width:8px;height:8px;border-radius:50%;background:#38bdf8}
 .bell-i[href]:hover{background:rgba(59,130,246,.16)}
-.bell-e{padding:28px 18px;text-align:center;color:var(--ink-3)}
+.bell-e{padding:34px 20px;text-align:center;color:var(--ink-3)}
+.bell-e i{display:grid;place-items:center;width:56px;height:56px;margin:0 auto 12px;border-radius:50%;font-style:normal;font-size:24px;background:linear-gradient(135deg,rgba(56,189,248,.2),rgba(99,102,241,.2))}
+.bell-e b{display:block;color:var(--ink);font-size:15px;margin-bottom:4px}.bell-e small{font-size:13px;line-height:1.45}
+.bell-f{display:flex;justify-content:center;gap:6px;padding:14px;font-weight:700;font-size:13.5px;color:#7dd3fc;text-decoration:none;border-top:1px solid var(--line);position:sticky;bottom:0;background:var(--surface-solid)}
+.bell-f:hover{color:#fff}
 @media(max-width:640px){.bell-menu{position:fixed;left:10px;right:10px;top:68px;width:auto;max-height:70vh}}
 
 /* ================= Mobile look (v2) ================= */

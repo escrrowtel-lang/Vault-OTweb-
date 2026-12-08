@@ -261,6 +261,7 @@
     if (d < 86400) return Math.floor(d / 3600) + " h ago";
     return Math.floor(d / 86400) + " d ago";
   }
+  function kind(ic) { return /💰|💳|🪙/.test(ic) ? "k-wal" : /✅|📦|🛒/.test(ic) ? "k-ord" : /🎉|🔥|🎁|🆕|⚡|⭐/.test(ic) ? "k-off" : "k-gen"; }
   function initBell() {
     var btn = $("#bellBtn"), menu = $("#bellMenu"), badge = $("#bellN"), last = null;
     function draw(d) {
@@ -268,10 +269,10 @@
       badge.hidden = !d.unread; badge.textContent = d.unread > 9 ? "9+" : d.unread;
       menu.innerHTML = '<div class="bell-h">Notifications' + (d.unread ? "<small>" + d.unread + " new</small>" : "") + "</div>" + (d.items.length ? d.items.map(function (n) {
         var m = /^(\p{Extended_Pictographic}\uFE0F?)\s*/u.exec(n.title), ic = m ? m[1] : "🔔", tt = m ? n.title.slice(m[0].length) : n.title;
-        var inner = '<span class="bi">' + ic + '</span><span class="bt"><b>' + esc(tt) + "</b>" + (n.body ? "<p>" + esc(n.body) + "</p>" : "") + "<small>" + ago(n.at) + "</small></span>";
+        var inner = '<span class="bi ' + kind(ic) + '">' + ic + '</span><span class="bt"><b>' + esc(tt) + "</b>" + (n.body ? "<p>" + esc(n.body) + "</p>" : "") + "<small>" + ago(n.at) + "</small></span>";
         var cls = "bell-i" + (n.new ? " new" : "");
         return n.link ? '<a class="' + cls + '" href="' + esc(n.link) + '"' + (/^https:/.test(n.link) ? ' target="_blank" rel="noopener noreferrer"' : "") + ">" + inner + "</a>" : '<div class="' + cls + '">' + inner + "</div>";
-      }).join("") : '<div class="bell-e">🔔<br>Nothing new yet.</div>');
+      }).join("") + '<a class="bell-f" href="account.html#orders">View my orders <span>→</span></a>' : '<div class="bell-e"><i>🔔</i><b>All caught up</b><small>New offers, wallet credits and order updates will show up here.</small></div>');
     }
     function load() { if (document.hidden) return; api("GET", "/api/notices").then(draw).catch(function () {}); }
     btn.onclick = function (e) {
