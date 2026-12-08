@@ -260,14 +260,13 @@
 
   function topup(el, m, s, rate) {
     var done = function () { C.toast("Submitted"); C.me(true).then(function () { location.reload(); }); };
-    if (m === "upi" && s.upi_auto && s.upi_id) { upiAuto(el, s, rate, done); return; }
     if (m === "upi" || m === "binance_id") {
       var upi = m === "upi";
       var dest = upi ? s.upi_id : s.binance_id;
       if (!dest) { el.innerHTML = '<div class="note">This method is not available right now.</div>'; return; }
       var auto = upi ? s.upi_auto : s.binance_auto;
       el.innerHTML = '<div class="pstep"><i>1</i><div><b>Choose amount</b><div class="chips" id="qc">' + (upi ? inrChipHtml(s, rate) : [5, 10, 25, 50].map(function (a) { return '<button type="button" class="chip" data-a="' + a + '">$' + a + "</button>"; }).join("")) + "</div></div></div>" +
-        '<div class="pstep"><i>2</i><div><b>' + (upi ? "Pay to this UPI ID" : "Transfer to this Binance ID") + '</b><div class="destbox">' + (upi && s.upi_qr ? '<img class="upiqr" src="' + esc(s.upi_qr) + '" alt="UPI QR code"><small>Scan with any UPI app</small>' : "") + '<span class="mono">' + esc(dest) + "</span>" + (upi && s.upi_name ? "<small>" + esc(s.upi_name) + "</small>" : "") + '<button type="button" class="btn btn-ghost btn-sm" id="cpd">Copy</button></div></div></div>' +
+        '<div class="pstep"><i>2</i><div><b>' + (upi ? "Pay the amount you chose to this UPI ID" : "Transfer to this Binance ID") + '</b><div class="destbox">' + (upi && s.upi_qr ? '<img class="upiqr" src="' + esc(s.upi_qr) + '" alt="UPI QR code"><small>Scan with any UPI app</small>' : "") + '<span class="mono">' + esc(dest) + "</span>" + (upi && s.upi_name ? "<small>" + esc(s.upi_name) + "</small>" : "") + '<button type="button" class="btn btn-ghost btn-sm" id="cpd">Copy</button></div></div></div>' +
         '<div class="pstep"><i>3</i><div><b>Submit your ' + (upi ? "UTR (12 digits; FamApp: 10-digit UTR or the ID starting with FM)" : "Binance Transaction ID (starts with P_ — not the long numeric Order ID)") + '</b><small class="muted">' + (auto ? "⚡ Your wallet is credited <b>instantly</b> once the payment is verified (usually 1–2 minutes)." : "An admin will verify it and credit your wallet.") + "</small></div></div>" +
         '<form class="form payform" id="tf">' + (upi ? inrField(s, rate) : '<label class="fld"><span>Amount (USD)</span><input name="amount" type="number" step="0.01" min="' + esc(s.min_deposit) + '" max="' + esc(s.max_deposit) + '" required></label>') +
         (upi ? '<div class="inrbox" id="inr">Wallet credit: <b>' + C.money(0) + '</b></div>' : "") +
