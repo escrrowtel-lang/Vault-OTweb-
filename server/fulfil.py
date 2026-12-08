@@ -80,7 +80,7 @@ def _complete(conn, so, j):
         o = conn.execute("SELECT status,user_id FROM orders WHERE id=?", (so["order_id"],)).fetchone()
         if o and o["status"] == "processing":
             conn.execute("UPDATE orders SET status='completed', delivery_text=?, updated_at=? WHERE id=?", (text, store.now(), so["order_id"]))
-            store.notify_user(conn, o["user_id"], "✅ Order #%d is ready" % so["order_id"], "Open My orders to see your delivery.", "account.html#orders")
+            store.notify_user(conn, o["user_id"], "✅ Order %s is ready" % store.public_ref(conn, so["order_id"]), "Open My orders to see your delivery.", "account.html#orders")
     _set(conn, so["id"], status="delivered", external_id=str(j.get("orderId", so["external_id"]))[:120], cost=_cents(j.get("amount")), error="")
     _log(conn, so, "delivered by supplier (cost $%.2f)" % (_cents(j.get("amount")) / 100))
 
@@ -159,7 +159,7 @@ def _forward_buyer(conn, so, sup, o):
                 cur = conn.execute("SELECT status,user_id FROM orders WHERE id=?", (so["order_id"],)).fetchone()
                 if cur and cur["status"] == "processing":
                     conn.execute("UPDATE orders SET status='completed', delivery_text=?, updated_at=? WHERE id=?", (lines, store.now(), so["order_id"]))
-                    store.notify_user(conn, cur["user_id"], "✅ Order #%d is ready" % so["order_id"], "Open My orders to see your delivery.", "account.html#orders")
+                    store.notify_user(conn, cur["user_id"], "✅ Order %s is ready" % store.public_ref(conn, so["order_id"]), "Open My orders to see your delivery.", "account.html#orders")
             _set(conn, so["id"], status="delivered", error="")
             _log(conn, so, "delivered by supplier (cost $%.2f)" % (cost / 100))
         else:  # accepted but not delivered yet: needs a human; Retry is safe (same Idempotency-Key returns the original order)

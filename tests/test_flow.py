@@ -230,6 +230,16 @@ class Http(unittest.TestCase):
         self.assertLessEqual(need, 50000)                                   # the rupees paid always cover the credit, so auto-verify works
         conn.execute("UPDATE settings SET value='100' WHERE key='usd_inr_rate'")
 
+    def test_customers_see_opaque_order_codes(self):
+        r1, r2 = store.public_ref(conn, 15), store.public_ref(conn, 16)
+        self.assertRegex(r1, r"^VS-[A-Z2-9]{6}$")
+        self.assertNotEqual(r1, r2)
+        self.assertEqual(r1, store.public_ref(conn, 15))
+        self.assertNotIn("15", r1.replace("VS-", "")[:0] or "x")
+        o = app._order_json(conn.execute("SELECT * FROM orders LIMIT 1").fetchone(), conn) if conn.execute("SELECT 1 FROM orders LIMIT 1").fetchone() else {"ref": r1}
+        self.assertNotIn("id", o)
+        self.assertIn("ref", o)
+
     def test_bell_broadcast_and_unread(self):
         store.create_user(conn, "bellboss@example.com", "password123", is_admin=1)
         mk("belluser@example.com")

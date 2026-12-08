@@ -13,6 +13,7 @@ import time
 import urllib.request
 
 import db
+import store
 
 STATUS = {"at": 0, "state": "off", "bot": ""}
 WAKE = threading.Event()
@@ -99,7 +100,8 @@ def scan(conn, s, call=api):
             extra = "\n⏳ Needs delivery" + ((" · buyer gave: " + _buyer_has(o["buyer_info"])) if o["buyer_info"] else "")
         to(owners, "🛒 New order\n%s\nBuyer: %s%s" % (line, o["buyer"], extra))
         if o["owner_id"] and staff.get(str(o["owner_id"])):
-            to([staff[str(o["owner_id"])]], "🛒 New order on your product\n%s\nYou earn %s" % (line, _usd(o["owner_earn"])))
+            rline = "%s · %s · %s × %d · %s" % (store.public_ref(conn, o["id"]), o["product_name"], o["plan_name"], o["qty"], _usd(o["total"]))
+            to([staff[str(o["owner_id"])]], "🛒 New order on your product\n%s\nYou earn %s" % (rline, _usd(o["owner_earn"])))
     _put(conn, "c_order", c)
 
     done = _done(conn, "d_new")

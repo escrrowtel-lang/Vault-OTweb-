@@ -163,7 +163,7 @@
     if (o.status === "completed") body = "<p>Your order has been delivered. The details are below and also saved under Account → Orders:</p><pre class=\"deliv\">" + esc(o.delivery_text) + '</pre><button class="btn btn-ghost btn-sm" id="cp">Copy</button>';
     else if (o.preorder) body = "<p>Your pre-order is placed. It will be delivered automatically when stock arrives. You can track it under Account → Orders.</p>";
     else body = "<p>Your order has been received. Our team will deliver it shortly, and the details will appear under Account → Orders.</p>";
-    m.el.innerHTML = '<button class="x" aria-label="Close">×</button><h3>Order #' + o.id + " ✓</h3><p class=\"muted\">" + esc(o.product_name) + " · " + esc(o.plan_name) + " × " + o.qty + " · " + money(o.total) + "</p>" + body +
+    m.el.innerHTML = '<button class="x" aria-label="Close">×</button><h3>Order ' + esc(o.ref) + " ✓</h3><p class=\"muted\">" + esc(o.product_name) + " · " + esc(o.plan_name) + " × " + o.qty + " · " + money(o.total) + "</p>" + body +
       '<p style="margin-top:16px"><a class="btn btn-primary btn-sm" href="account.html#orders">My orders</a></p>';
     $(".x", m.el).onclick = m.close;
     var cp = $("#cp", m.el); if (cp) cp.onclick = function () { C.copy(o.delivery_text); };

@@ -133,16 +133,16 @@
           (list.length ? '<div class="olist">' + list.map(function (o) {
             var msg = o.status === "pending" ? "This is a pre-order. It will be delivered automatically when stock arrives." : (o.status === "processing" ? "Our team is preparing your order. The details will appear here once it is delivered." : "");
             return '<div class="card order"><div class="orow"><div><b>' + esc(o.product_name) + "</b> · " + esc(o.plan_name) + " × " + o.qty +
-              '<div class="muted small">Order #' + o.id + " · " + dt(o.created_at) + (o.coupon_code ? " · Coupon " + esc(o.coupon_code) : "") + '</div></div><div class="oright"><span class="badge ' + (ST[o.status] || "b-out") + '">' + (LABEL[o.status] || esc(o.status)) + "</span><b>" + money(o.total) + "</b></div></div>" +
+              '<div class="muted small">Order ' + esc(o.ref) + " · " + dt(o.created_at) + (o.coupon_code ? " · Coupon " + esc(o.coupon_code) : "") + '</div></div><div class="oright"><span class="badge ' + (ST[o.status] || "b-out") + '">' + (LABEL[o.status] || esc(o.status)) + "</span><b>" + money(o.total) + "</b></div></div>" +
               tracker(o) +
-              (o.delivery_text ? '<pre class="deliv">' + esc(o.delivery_text) + '</pre><button class="btn btn-ghost btn-sm" data-cp="' + o.id + '">Copy details</button>' : (msg ? '<div class="note">' + msg + "</div>" : "")) + "</div>";
+              (o.delivery_text ? '<pre class="deliv">' + esc(o.delivery_text) + '</pre><button class="btn btn-ghost btn-sm" data-cp="' + esc(o.ref) + '">Copy details</button>' : (msg ? '<div class="note">' + msg + "</div>" : "")) + "</div>";
           }).join("") + "</div>" : '<div class="empty">No orders in this view.</div>');
         $("#of").onclick = function (e) { var b = e.target.closest("[data-f]"); if (b) { f = b.dataset.f; draw(); } };
       };
       draw();
       pane.onclick = function (e) {
         var b = e.target.closest("[data-cp]"); if (!b) return;
-        var o = d.orders.filter(function (x) { return String(x.id) === b.dataset.cp; })[0]; C.copy(o.delivery_text);
+        var o = d.orders.filter(function (x) { return x.ref === b.dataset.cp; })[0]; C.copy(o.delivery_text);
       };
     }).catch(function (e) { pane.innerHTML = '<div class="empty">' + esc(e.message) + "</div>"; });
   }

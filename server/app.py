@@ -373,11 +373,14 @@ def api_buy(r):
         fulfil.kick(so["id"])
     o = r.conn.execute("SELECT * FROM orders WHERE id=?", (oid,)).fetchone()
     u = r.conn.execute("SELECT balance FROM users WHERE id=?", (r.user["id"],)).fetchone()
-    return {"order": _order_json(o), "balance": u["balance"] / 100}
+    return {"order": _order_json(o, r.conn), "balance": u["balance"] / 100}
 
 
-def _order_json(o):
+def _order_json(o, conn, admin=False):
     d = rowdict(o)
+    d["ref"] = store.public_ref(conn, o["id"])
+    if not admin:
+        d.pop("id", None)   # customers only ever see the opaque code
     for k in ("unit_price", "discount", "total"):
         d[k] = d[k] / 100
     d.pop("user_id", None)
@@ -387,7 +390,7 @@ def _order_json(o):
 @route("GET", "/api/orders")
 def api_orders(r):
     rows = r.conn.execute("SELECT * FROM orders WHERE user_id=? ORDER BY id DESC LIMIT 200", (r.user["id"],)).fetchall()
-    return {"orders": [_order_json(o) for o in rows]}
+    return {"orders": [_order_json(o, r.conn) for o in rows]}
 
 
 @route("GET", "/api/wallet")
@@ -526,7 +529,7 @@ def _profile(conn, uid):
         sd = sold.get(p["id"])
         prods.append({"id": p["id"], "name": p["name"], "active": bool(p["active"]), "category": p["category"],
                       "sold": sd["q"] if sd else 0, "earned": (sd["earn"] if sd else 0) / 100})
-    sales = [{"id": o["id"], "product": o["product_name"], "plan": o["plan_name"], "qty": o["qty"], "total": o["total"] / 100, "earn": o["owner_earn"] / 100,
+    sales = [{"id": o["id"], "ref": store.public_ref(conn, o["id"]), "product": o["product_name"], "plan": o["plan_name"], "qty": o["qty"], "total": o["total"] / 100, "earn": o["owner_earn"] / 100,
               "status": o["status"], "at": o["created_at"]} for o in conn.execute(
         "SELECT id,product_name,plan_name,qty,total,owner_earn,status,created_at FROM orders WHERE owner_id=? ORDER BY id DESC LIMIT 40", (uid,)).fetchall()]
     pays = [{"id": x["id"], "amount": x["amount"] / 100, "note": x["note"], "status": x["status"], "admin_note": x["admin_note"], "at": x["created_at"], "paid_at": x["paid_at"]}
@@ -933,9 +936,12 @@ def adm_orders(r):
     sql = ("SELECT o.*, u.email FROM orders o JOIN users u ON u.id=o.user_id "
            + ("WHERE o.status=? " if st else "") + "ORDER BY o.id DESC LIMIT 300")
     rows = r.conn.execute(sql, (st,) if st else ()).fetchall()
+    q = str(r.params.get("q", "")).strip().upper().lstrip("#")
+    if q:
+        rows = [o for o in rows if q == str(o["id"]) or q in store.public_ref(r.conn, o["id"]) or q.lower() in o["email"].lower()]
     out = []
     for o in rows:
-        d = _order_json(o)
+        d = _order_json(o, r.conn, True)
         d["email"] = o["email"]
         so = r.conn.execute("SELECT so.status, so.error, so.cost, so.external_id, s.name sname FROM supplier_orders so "
                             "JOIN suppliers s ON s.id=so.supplier_id WHERE so.order_id=?", (o["id"],)).fetchone()

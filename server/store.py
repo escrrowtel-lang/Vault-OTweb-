@@ -199,6 +199,23 @@ def change_password(conn, user, current, new, keep_token=""):
 
 
 # ---------------------------------------------------------------- wallet
+_REF_SALT = []
+
+
+def public_ref(conn, order_id):
+    """What customers see instead of the running order number: an opaque code (VS-7K2Q9M). Only the shop owner can map it back to the real number."""
+    if not _REF_SALT:
+        row = conn.execute("SELECT v FROM tg_state WHERE k='ref_salt'").fetchone()
+        if not row:
+            conn.execute("INSERT INTO tg_state(k,v) VALUES('ref_salt',?) ON CONFLICT(k) DO NOTHING", (secrets.token_hex(16),))
+            row = conn.execute("SELECT v FROM tg_state WHERE k='ref_salt'").fetchone()
+        _REF_SALT.append(row["v"].encode())
+    mac = hmac.new(_REF_SALT[0], b"order:%d" % int(order_id), "sha256").digest()
+    alpha = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    n = int.from_bytes(mac[:6], "big")
+    return "VS-" + "".join(alpha[(n >> (5 * i)) & 31] for i in range(6))
+
+
 def notify_user(conn, user_id, title, body="", link=""):
     """A private message on the user's bell. Never allowed to break the money or delivery step it is called from."""
     try:
@@ -583,7 +600,7 @@ def fulfil_preorders(conn, variation_id):
         if text is None:
             break
         conn.execute("UPDATE orders SET status='completed', delivery_text=?, updated_at=? WHERE id=?", (text, now(), o["id"]))
-        notify_user(conn, o["user_id"], "✅ Order #%d is ready" % o["id"], "Open My orders to see your delivery.", "account.html#orders")
+        notify_user(conn, o["user_id"], "✅ Order %s is ready" % public_ref(conn, o["id"]), "Open My orders to see your delivery.", "account.html#orders")
         done += 1
     return done
 
@@ -619,7 +636,7 @@ def deliver_manual(conn, order_id, text):
         if not o or o["status"] != "processing":
             raise ApiError(409, "Only orders in 'processing' can be delivered")
         conn.execute("UPDATE orders SET status='completed', delivery_text=?, updated_at=? WHERE id=?", (text, now(), order_id))
-        notify_user(conn, o["user_id"], "✅ Order #%d is ready" % order_id, "Open My orders to see your delivery.", "account.html#orders")
+        notify_user(conn, o["user_id"], "✅ Order %s is ready" % public_ref(conn, order_id), "Open My orders to see your delivery.", "account.html#orders")
         conn.execute("UPDATE supplier_orders SET status='delivered', error='Delivered manually by an admin', updated_at=? WHERE order_id=? AND status IN ('queued','attention')",
                      (now(), order_id))
 

@@ -66,10 +66,10 @@
   /* ---------- orders ---------- */
   views.orders = function (el) {
     var f = sessionStorage.getItem("ordf") || "";
-    return C.api("GET", "/api/admin/orders?status=" + f).then(function (d) {
-      el.innerHTML = '<div class="bar"><select id="fs" class="search" style="max-width:200px">' + ["", "processing", "pending", "completed", "refunded", "cancelled"].map(function (s) { return '<option value="' + s + '"' + (s === f ? " selected" : "") + ">" + (s || "all") + "</option>"; }).join("") + "</select></div>" +
+    return C.api("GET", "/api/admin/orders?status=" + f + "&q=" + encodeURIComponent(sessionStorage.getItem("ordq") || "")).then(function (d) {
+      el.innerHTML = '<div class="bar"><input id="oq" class="search" style="max-width:240px" placeholder="Find: order # / code VS-… / email" value="' + esc(sessionStorage.getItem("ordq") || "") + '"> <select id="fs" class="search" style="max-width:200px">' + ["", "processing", "pending", "completed", "refunded", "cancelled"].map(function (s) { return '<option value="' + s + '"' + (s === f ? " selected" : "") + ">" + (s || "all") + "</option>"; }).join("") + "</select></div>" +
         (d.orders.length ? '<div class="tbl card"><table><tr><th>#</th><th>Date</th><th>User</th><th>Item</th><th>Total</th><th>Status</th><th></th></tr>' + d.orders.map(function (o) {
-          return "<tr><td>" + o.id + "</td><td>" + dt(o.created_at) + "</td><td>" + esc(o.email) + "</td><td>" + esc(o.product_name) + " · " + esc(o.plan_name) + " × " + o.qty + (o.preorder ? " <small>(pre-order)</small>" : "") +
+          return "<tr><td>" + o.id + '<div class="small mono muted">' + esc(o.ref) + "</div></td><td>" + dt(o.created_at) + "</td><td>" + esc(o.email) + "</td><td>" + esc(o.product_name) + " · " + esc(o.plan_name) + " × " + o.qty + (o.preorder ? " <small>(pre-order)</small>" : "") +
             (o.buyer_info ? '<div class="small mono" style="white-space:pre-wrap;margin-top:4px">' + esc(o.buyer_info) + "</div>" : "") + "</td><td>" + money(o.total) +
             '</td><td><span class="badge b-low">' + o.status + "</span>" + (o.supplier ? '<div class="small" style="margin-top:4px">→ ' + esc(o.supplier.name) + ": " + supChip(o.supplier).replace(/<div.*$/, "") + "</div>" : "") + "</td><td>" +
             (o.status === "processing" ? '<button class="btn btn-primary btn-sm" data-a="deliver" data-id="' + o.id + '">Deliver</button> ' : "") +
@@ -77,6 +77,7 @@
             (["refunded", "cancelled"].indexOf(o.status) < 0 ? '<button class="btn btn-ghost btn-sm" data-a="refund" data-id="' + o.id + '">Refund</button>' : "") + "</td></tr>";
         }).join("") + "</table></div>" : '<div class="empty">No orders.</div>');
       $("#fs", el).onchange = function () { sessionStorage.setItem("ordf", this.value); reload(); };
+      $("#oq", el).onkeydown = function (e) { if (e.key === "Enter") { sessionStorage.setItem("ordq", this.value.trim()); reload(); } };
       el.onclick = function (e) {
         var b = e.target.closest("[data-a]"); if (!b) return;
         var id = parseInt(b.dataset.id, 10), o = d.orders.filter(function (x) { return x.id === id; })[0];
@@ -228,7 +229,7 @@
       return "<tr><td>" + esc(p.name) + (p.active ? "" : ' <span class="badge b-out">hidden</span>') + "</td><td>" + esc(p.category) + "</td><td>" + p.sold + "</td><td>" + money(p.earned) + "</td></tr>";
     }).join("") + "</table></div>" : '<p class="muted">No products yet.</p>') + "</div>";
     h += '<div class="card" style="margin-top:18px"><h3>Recent sales</h3>' + (d.sales.length ? '<div class="tbl"><table><tr><th>Order</th><th>Item</th><th>Qty</th><th>Total</th><th>Your earning</th><th>Status</th><th>Date</th></tr>' + d.sales.map(function (o) {
-      return "<tr><td>#" + o.id + "</td><td>" + esc(o.product) + " · " + esc(o.plan) + "</td><td>" + o.qty + "</td><td>" + money(o.total) + "</td><td>" + money(o.earn) + "</td><td>" + stBadge(o.status) + "</td><td>" + dt(o.at) + "</td></tr>";
+      return "<tr><td>" + esc(o.ref) + "</td><td>" + esc(o.product) + " · " + esc(o.plan) + "</td><td>" + o.qty + "</td><td>" + money(o.total) + "</td><td>" + money(o.earn) + "</td><td>" + stBadge(o.status) + "</td><td>" + dt(o.at) + "</td></tr>";
     }).join("") + "</table></div>" : '<p class="muted">No sales yet.</p>') + "</div>";
     h += '<div class="card" style="margin-top:18px"><div class="orow"><h3>Payouts</h3>' + (adminView ? "" : '<button class="btn btn-primary btn-sm" id="reqpay">Request payout</button>') + "</div>" + (d.payouts.length ? '<div class="tbl"><table><tr><th>#</th><th>Amount</th><th>Pay to</th><th>Status</th><th>Note</th><th>Date</th></tr>' + d.payouts.map(function (x) {
       return "<tr><td>" + x.id + "</td><td>" + money(x.amount) + '</td><td class="wrapc">' + esc(x.note) + "</td><td>" + stBadge(x.status) + "</td><td>" + esc(x.admin_note || "") + "</td><td>" + dt(x.paid_at || x.at) + "</td></tr>";
