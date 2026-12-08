@@ -400,7 +400,7 @@ def api_deposit(r):
     if limited(("dep", r.user["id"]), 15, 3600):
         raise ApiError(429, "Too many requests. Please try again later")
     method, ref = r.need("method", "reference")
-    out = store.create_deposit(r.conn, r.user["id"], method, r.body.get("amount", 0), ref)
+    out = store.create_deposit(r.conn, r.user["id"], method, r.body.get("amount", 0), ref, amount_inr=r.body.get("amount_inr"))
     if out["status"] == "pending" and method in ("upi", "binance_id"):
         ref = r.body.get("reference", "").strip()  # email / Binance entry pehle aa chuki ho to turant approve
         if autopay.try_match_deposit(r.conn, method, ref):
@@ -413,7 +413,7 @@ def api_upi_intent(r):
     """Step 1 of the automatic UPI top-up: the user gets the exact rupee amount to pay (unique paise); the alert mail then credits the wallet by itself."""
     if limited(("upiint", r.user["id"]), 10, 3600):
         raise ApiError(429, "Too many requests. Please try again later")
-    return store.create_upi_intent(r.conn, r.user["id"], r.body.get("amount", 0))
+    return store.create_upi_intent(r.conn, r.user["id"], r.body.get("amount", 0), r.body.get("amount_inr"))
 
 
 @route("GET", "/api/referral")

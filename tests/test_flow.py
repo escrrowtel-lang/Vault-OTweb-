@@ -1,4 +1,5 @@
 import json
+from decimal import Decimal
 import time
 import os
 import sys
@@ -209,6 +210,25 @@ class Http(unittest.TestCase):
             self.assertEqual(self.call("GET", path, opener=sup)[0], 403, path)
         self.assertEqual(self.call("POST", "/api/admin/app/delete", {"id": aid}, opener=sup)[0], 403)
         self.assertTrue(self.call("GET", "/api/me", opener=sup)[1]["user"]["is_support"])
+
+    def test_upi_amount_typed_in_rupees(self):
+        for k, v in (("usd_inr_rate", "93.40"), ("methods_enabled", "upi,binance_id,usdt_bep20"), ("min_deposit", "1"), ("max_deposit", "500")):
+            conn.execute("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (k, v))
+        u = mk("inr-user@example.com")
+        d = store.create_upi_intent(conn, u, 0, "500")
+        self.assertEqual(int(d["pay_inr"]), 500)                           # pays 500.xx rupees, as typed
+        self.assertEqual(d["amount"], 5.35)                                # wallet gets floor(500/93.40) = $5.35
+        with self.assertRaises(ApiError):
+            store.create_upi_intent(conn, u, 0, "10")                      # below the minimum (about Rs 94)
+        with self.assertRaises(ApiError):
+            store.create_upi_intent(conn, u, 0, "abc")
+        dep = store.create_deposit(conn, u, "upi", 0, "445566778899", amount_inr="500")
+        self.assertEqual(dep["amount"], 5.35)
+        row = conn.execute("SELECT amount FROM deposits WHERE id=?", (dep["id"],)).fetchone()
+        import autopay
+        need = int((Decimal(row["amount"]) * autopay._rate(db.get_settings(conn))).to_integral_value())
+        self.assertLessEqual(need, 50000)                                   # the rupees paid always cover the credit, so auto-verify works
+        conn.execute("UPDATE settings SET value='100' WHERE key='usd_inr_rate'")
 
     def test_bell_broadcast_and_unread(self):
         store.create_user(conn, "bellboss@example.com", "password123", is_admin=1)

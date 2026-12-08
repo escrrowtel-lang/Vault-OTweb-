@@ -1,6 +1,6 @@
 """Business logic: wallet, orders, inventory, deposits, referral."""
 import hashlib
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_CEILING
 import hmac
 import os
 import threading
@@ -678,7 +678,35 @@ def create_crypto_intent(conn, user_id, amount):
         raise ApiError(503, "The service is busy. Please try again shortly")
 
 
-def create_deposit(conn, user_id, method, amount, reference, rpc=payments.rpc_call):
+def _rate(settings):
+    try:
+        r = Decimal(settings.get("usd_inr_rate") or "100")
+        return r if r > 0 else Decimal(100)
+    except InvalidOperation:
+        return Decimal(100)
+
+
+def inr_to_cents(settings, inr):
+    """Rupees the user typed -> wallet cents (USD). Rounds down, so the rupees paid always cover the credit."""
+    try:
+        d = Decimal(str(inr).strip())
+    except (InvalidOperation, ValueError):
+        raise ApiError(400, "Invalid amount")
+    if not d.is_finite() or d <= 0:
+        raise ApiError(400, "Invalid amount")
+    paise = int((d * 100).to_integral_value(rounding=ROUND_DOWN))
+    cents = int((Decimal(paise) / _rate(settings)).to_integral_value(rounding=ROUND_DOWN))
+    return paise, cents
+
+
+def _check_limits_inr(settings, cents):
+    lo, hi = to_cents(settings["min_deposit"]), to_cents(settings["max_deposit"])
+    if cents < lo or cents > hi:
+        r = _rate(settings)
+        raise ApiError(400, "Deposit must be between \u20b9%d and \u20b9%d" % (int((Decimal(lo) * r / 100).to_integral_value(rounding=ROUND_CEILING)), int((Decimal(hi) * r / 100).to_integral_value(rounding=ROUND_DOWN))))
+
+
+def create_deposit(conn, user_id, method, amount, reference, rpc=payments.rpc_call, amount_inr=None):
     settings = get_settings(conn)
     if method not in settings["methods_enabled"].split(","):
         raise ApiError(400, "This payment method is currently unavailable")
@@ -696,6 +724,10 @@ def create_deposit(conn, user_id, method, amount, reference, rpc=payments.rpc_ca
         cents = units // 100
         _check_limits_min_only(settings, cents)
         status = "approved"
+    elif method == "upi" and amount_inr not in (None, ""):
+        _, cents = inr_to_cents(settings, amount_inr)
+        _check_limits_inr(settings, cents)
+        status = "pending"
     else:
         cents = to_cents(amount)
         _check_limits(settings, cents)
@@ -726,19 +758,19 @@ def _check_limits_min_only(settings, cents):
         raise ApiError(400, "The minimum deposit is $%s" % settings["min_deposit"])
 
 
-def create_upi_intent(conn, user_id, amount):
+def create_upi_intent(conn, user_id, amount, amount_inr=None):
     """'Pay exactly this amount' request: every open request gets its own paise (e.g. Rs 160.37), so the alert mail alone
     tells us who paid - no UTR needed (FamPay mails do not contain one)."""
     settings = get_settings(conn)
     if "upi" not in settings["methods_enabled"].split(","):
         raise ApiError(400, "This payment method is currently unavailable")
-    cents = to_cents(amount)
-    _check_limits(settings, cents)
-    try:
-        rate = Decimal(settings.get("usd_inr_rate") or "100")
-    except InvalidOperation:
-        rate = Decimal(100)
-    base = int((Decimal(cents) * rate).to_integral_value())          # cents -> paise
+    if amount_inr not in (None, ""):
+        base, cents = inr_to_cents(settings, amount_inr)             # the user typed rupees: that is what they pay (plus the unique paise)
+        _check_limits_inr(settings, cents)
+    else:
+        cents = to_cents(amount)
+        _check_limits(settings, cents)
+        base = int((Decimal(cents) * _rate(settings)).to_integral_value())          # cents -> paise
     window = now() - 2 * 3600
     with tx(conn):
         if conn.execute("SELECT COUNT(*) n FROM deposits WHERE user_id=? AND method='upi' AND pay_paise>0 AND status='pending' AND created_at>?", (user_id, window)).fetchone()["n"] >= 3:
